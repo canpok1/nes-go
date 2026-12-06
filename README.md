@@ -13,16 +13,26 @@ Go で書かれた NES（ファミコン）エミュレータ。開発ルール�
 | Windows | `nes-go_<version>_windows_x86_64.zip`（ARM 版は `windows_arm64`） |
 | Linux（x86_64） | `nes-go_<version>_linux_x86_64.tar.gz` |
 
-キー操作：A＝A、B＝B、Shift＝SELECT、Space＝START、矢印キー＝十字キー。
+キー操作：A＝A、B＝B、Shift＝SELECT、Space＝START、矢印キー＝十字キー。Esc でメニューを開きます（ゲームは一時停止します）。
+
+ROM を指定せずに起動するとメニューが出ます。ROM は次のどれかで開きます。
+
+- ウィンドウに `.nes` ファイルをドラッグ&ドロップする（フォルダを落とすと、そのフォルダを「ROM のフォルダ」にして中の `.nes` を一覧にします）
+- 「Recent ROMs」（最近使った ROM、10 件まで）から選ぶ
+- 「ROM folder」（ROM のフォルダの `.nes` の一覧）から選ぶ
+- 「Browse files...」でフォルダをたどって選ぶ（「[Use this folder as the ROM folder]」で、いま見ているフォルダを ROM のフォルダにできます）
+
+メニューは上下キーで選び、Enter（またはクリック）で決定、Esc で戻ります。ゲーム中のメニューには「Resume」（再開）と「Power cycle」（電源を入れ直したように ROM を最初から動かし直す。実機のリセットボタンとは違い、RAM も消える）もあります。最近使った ROM と ROM のフォルダは、OS の設定フォルダ（macOS は `~/Library/Application Support/nes-go/config.json`、Windows は `%AppData%\nes-go\config.json`、Linux は `~/.config/nes-go/config.json`）に保存します。メニューの文字は英数字だけ表示でき、日本語などのファイル名は「?」になります。
 
 macOS では署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
 
 ```
 xattr -d com.apple.quarantine ./nes-go
-./nes-go <ROMファイルのパス>
+./nes-go                    # メニューから ROM を選ぶ
+./nes-go <ROMファイルのパス>  # すぐに ROM を動かす
 ```
 
-Windows では、コマンドプロンプトか PowerShell から ROM のパスを引数にして起動します（ダブルクリックでは ROM を指定できず、何も表示されずに終了します）。
+Windows では `nes-go.exe` をダブルクリックするとメニューから始まります。コマンドプロンプトか PowerShell から ROM のパスを引数にして起動すると、すぐに ROM を動かします。
 
 ```
 nes-go.exe <ROMファイルのパス>
@@ -44,8 +54,8 @@ git push origin v0.1.0
 ## よく使いそうなコマンド
 
 ```
-# 実行
-go run ./cmd/nes-go <ROMファイルのパス>
+# 実行（ROM を省くとメニューから選ぶ）
+go run ./cmd/nes-go [ROMファイルのパス]
 
 # 画面を出さずに動かし、入力スクリプトどおりに押して PNG を保存する（docs/development/contributing.md の「実 ROM での動作確認」）
 go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>

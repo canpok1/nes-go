@@ -1,12 +1,13 @@
 package main
 
 import (
-	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/frontend"
 	"nes-go/pkg/impl"
+	"nes-go/pkg/launcher"
 	"nes-go/pkg/log"
 	"os"
+	"path/filepath"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -36,27 +37,8 @@ func main() {
 		log.Debug("========================================")
 	}()
 
-	if len(os.Args) < 2 {
-		panic(fmt.Errorf("failed to start, rom is nil"))
-	}
-
-	romPath := os.Args[1]
-
-	log.Info("rom: %v", romPath)
-
-	bus := impl.NewBus()
-
-	var cpu domain.CPU
-	if FIRST_PC == 0 {
-		cpu = impl.NewCPU(nil)
-	} else {
-		firstPC := uint16(FIRST_PC)
-		cpu = impl.NewCPU(&firstPC)
-	}
-
-	ppu := impl.NewPPU2()
-
-	// 音を鳴らすときは、音声の再生に合わせて AudioPlayer がエミュレータの速さを合わせる。鳴らせないときはフレームの時刻で合わせる
+	// 音を鳴らすときは、音声の再生に合わせて AudioPlayer がエミュレータの速さを合わせる。鳴らせないときはフレームの時刻で合わせる。
+	// audio.Context はプロセスに1つしか作れないので、ROM を開き直しても同じ AudioPlayer を使う
 	var audioPlayer domain.AudioSink
 	if ENABLE_AUDIO {
 		p, err := frontend.NewAudioPlayer(AUDIO_SAMPLE_RATE)
@@ -67,37 +49,74 @@ func main() {
 		}
 	}
 
-	renderer, err := frontend.NewRenderer(
+	app := frontend.NewApp(
 		SCALE,
 		"nes-go",
 		ENABLE_DEBUG_PRINT,
 		audioPlayer == nil,
 	)
+
+	pad2 := makePad2()
+	newMachine := func(pad1 domain.Pad, renderer domain.Renderer) launcher.Machine {
+		var cpu domain.CPU
+		if FIRST_PC == 0 {
+			cpu = impl.NewCPU(nil)
+		} else {
+			firstPC := uint16(FIRST_PC)
+			cpu = impl.NewCPU(&firstPC)
+		}
+		nes := &domain.NES{
+			Bus:      impl.NewBus(),
+			CPU:      cpu,
+			PPU:      impl.NewPPU2(),
+			APU:      impl.NewAPU(),
+			Pad1:     pad1,
+			Pad2:     pad2,
+			Renderer: renderer,
+			Recorder: &domain.Recorder{},
+		}
+		if audioPlayer != nil {
+			nes.AudioSink = audioPlayer
+		}
+		return nes
+	}
+
+	l := launcher.New(launcher.Options{
+		NewMachine: newMachine,
+		Renderer:   app.Renderer(),
+		Pad:        makePad1(),
+		ConfigPath: configPath(),
+		HomeDir:    homeDir(),
+	})
+
+	// ROM を指定して起動したときは、すぐに動かす。指定が無ければ（または開けなければ）メニューから選ぶ
+	if len(os.Args) >= 2 {
+		if err := l.Open(os.Args[1]); err != nil {
+			log.Warn("%v", err)
+		}
+	}
+
+	if err := app.Run(l); err != nil {
+		panic(err)
+	}
+}
+
+// configPath ... 設定（最近使った ROM・ROM のフォルダ）を保存するファイル。決められなければ空（保存しない）
+func configPath() string {
+	dir, err := os.UserConfigDir()
 	if err != nil {
-		return
+		log.Warn("config is not saved: %v", err)
+		return ""
 	}
+	return filepath.Join(dir, "nes-go", "config.json")
+}
 
-	nes := domain.NES{
-		Bus:      bus,
-		CPU:      cpu,
-		PPU:      ppu,
-		APU:      impl.NewAPU(),
-		Pad1:     makePad1(),
-		Pad2:     makePad2(),
-		Renderer: renderer,
-		Recorder: &domain.Recorder{},
+func homeDir() string {
+	dir, err := os.UserHomeDir()
+	if err != nil {
+		return ""
 	}
-	if audioPlayer != nil {
-		nes.AudioSink = audioPlayer
-	}
-
-	if err := nes.Setup(romPath); err != nil {
-		panic(err)
-	}
-
-	if err := nes.Run(); err != nil {
-		panic(err)
-	}
+	return dir
 }
 
 func makePad1() domain.Pad {

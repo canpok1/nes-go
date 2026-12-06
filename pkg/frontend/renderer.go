@@ -34,6 +34,11 @@ type Renderer struct {
 // NewRenderer ... waitFrame が true なら、Render がフレームの時刻まで待ってエミュレータを実機の速さに合わせる。
 // 音を鳴らすとき（AudioPlayer が速さを合わせる）は false にする
 func NewRenderer(scale float64, title string, enableDebugPrint bool, waitFrame bool) (domain.Renderer, error) {
+	return newRenderer(scale, title, enableDebugPrint, waitFrame), nil
+}
+
+// newRenderer ... NewRenderer の中身。App が Renderer の描画（drawFrame）を使うため、具象型で返す
+func newRenderer(scale float64, title string, enableDebugPrint bool, waitFrame bool) *Renderer {
 	return &Renderer{
 		width:            domain.ResolutionWidth,
 		height:           domain.ResolutionHeight,
@@ -42,7 +47,7 @@ func NewRenderer(scale float64, title string, enableDebugPrint bool, waitFrame b
 		imageBuf:         ebiten.NewImage(domain.ResolutionWidth, domain.ResolutionHeight),
 		enableDebugPrint: enableDebugPrint,
 		waitFrame:        waitFrame,
-	}, nil
+	}
 }
 
 // Update ... ebiten.Game の実装。エミュレータは別の goroutine で進むので、ここでは何もしない
@@ -52,6 +57,14 @@ func (m *Renderer) Update() error {
 
 // Draw ... ebiten.Game の実装。Render が受け取った最新のフレームを画面に描く
 func (m *Renderer) Draw(screen *ebiten.Image) {
+	fps := m.drawFrame(screen, nil)
+	if m.enableDebugPrint {
+		ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
+	}
+}
+
+// drawFrame ... Render が受け取った最新のフレームを op で dst に描き、直近の FPS を返す
+func (m *Renderer) drawFrame(dst *ebiten.Image, op *ebiten.DrawImageOptions) float64 {
 	m.mu.Lock()
 	pixels := m.pixels
 	m.pixels = nil
@@ -61,10 +74,8 @@ func (m *Renderer) Draw(screen *ebiten.Image) {
 	if pixels != nil {
 		m.imageBuf.WritePixels(pixels)
 	}
-	screen.DrawImage(m.imageBuf, nil)
-	if m.enableDebugPrint {
-		ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
-	}
+	dst.DrawImage(m.imageBuf, op)
+	return fps
 }
 
 // Layout ... ebiten.Game の実装。論理的な画面の大きさは NES の解像度で固定し、ウィンドウに合わせて拡大する

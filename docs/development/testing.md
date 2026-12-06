@@ -7,7 +7,7 @@
 | 種類 | 置き場所 | 例 |
 |---|---|---|
 | 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `pkg/domain/rom_test.go`、`pkg/impl/component/cpuregisters_test.go` |
-| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/input_test.go`（入力スクリプトで押したボタンが自作の入力テスト ROM から読めるか）、`test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin の項目ごとの結果）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く） |
+| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/input_test.go`（入力スクリプトで押したボタンが自作の入力テスト ROM から読めるか）、`test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin の項目ごとの結果）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/launcher_test.go`（`pkg/launcher` が本物の NES を動かし、メニューを開くと一時停止するか） |
 
 テストのパッケージ名は2通りある。
 
@@ -125,4 +125,4 @@ CPU の正しさは、nestest.nes を実行した結果を、実機相当のエ�
 
 ## Linux での実行
 
-エミュレータ本体（`pkg/domain`・`pkg/impl` 配下・`test/`）は ebiten に依存しないので、画面が無くてもテストできる。GL / X11 の開発ライブラリも無い環境では `make test-core`（cgo なし）で実行する（[contributing.md](./contributing.md)）。
+ebiten を使う `pkg/frontend` と `cmd` 以外（エミュレータ本体の `pkg/domain`・`pkg/impl` 配下、`pkg/headless`・`pkg/launcher`・`test/` など）は ebiten に依存しないので、画面が無くてもテストできる。GL / X11 の開発ライブラリも無い環境では `make test-core`（cgo なし）で実行する（[contributing.md](./contributing.md)）。

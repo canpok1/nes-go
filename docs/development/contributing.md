@@ -10,7 +10,7 @@
   sudo apt-get install -y libgl1-mesa-dev xorg-dev
   ```
 
-- エミュレータ本体（`pkg/domain`・`pkg/impl` 配下・`test/`）は ebiten に依存しないので、`make test-core` なら C コンパイラも上のパッケージも要らない
+- ebiten を使う `pkg/frontend` と `cmd` 以外（エミュレータ本体の `pkg/domain`・`pkg/impl` 配下、`pkg/headless`・`pkg/launcher`・`test/` など）は ebiten に依存しないので、`make test-core` なら C コンパイラも上のパッケージも要らない
 
 ## よく使うコマンド
 
@@ -18,7 +18,7 @@
 
 ```bash
 # 実行（引数に ROM のパス）
-go run ./cmd/nes-go <ROMファイルのパス>
+go run ./cmd/nes-go [ROMファイルのパス]   # ROM を省くとメニューから選ぶ
 
 # 画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して PNG を保存する（後述）
 go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
