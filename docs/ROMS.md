@@ -6,6 +6,11 @@
     * `Hello World!`を表示する
     * 入手先: [NES研究室](http://hp.vector.co.jp/authors/VA042397/nes/sample.html)
 
+* input-test
+    * コントローラ1の 8 ボタンを NMI ごとに読み、RAM（`$0010`〜`$0012`）と画面に出す自作 ROM
+    * このリポジトリ用に書いた自作 ROM なので、配布条件の問題は無い
+    * ソースは `test/roms/input-test/input.s`。ビルドには cc65 が要る（手順は同じディレクトリの README）
+
 その他のROMは、asmファイルからコンパイルすること
 
 ## 市販ゲームの ROM での動作確認

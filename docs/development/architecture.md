@@ -27,7 +27,7 @@ pkg/headless/         画面を出さない Renderer と、入力スクリプト
 pkg/log/              ログ出力（レベル付き、printf 形式）
 pkg/mock_domain/      MockGen で生成した domain の interface のモック
 test/it/              結合テスト（nestest の実行ログ照合など）
-test/roms/            テスト用 ROM（hello-world、nestest）
+test/roms/            テスト用 ROM（hello-world、nestest、自作の入力テスト ROM）
 ```
 
 ## 依存方向

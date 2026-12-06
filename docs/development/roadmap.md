@@ -12,7 +12,7 @@ ROM は手元で用意する。市販ゲームの ROM はリポジトリに入�
 
 1. ~~GoReleaser で macOS 向けバイナリを GitHub Release に登録する~~（PR #1 で完了）
 2. ~~現行のテストを CI で回す~~（PR #2 で完了）
-3. テストを充実させる。テストはリポジトリ内のものだけで完結させる（[testing.md](./testing.md#テスト用-rom)）。次に、入力を確かめる自作のテスト ROM（ca65 でビルド）と、配布条件を確認したテスト ROM（blargg 系など）を足す
+3. テストを充実させる。テストはリポジトリ内のものだけで完結させる（[testing.md](./testing.md#テスト用-rom)）。入力を確かめる自作のテスト ROM（ca65 でビルド）は追加済み。次に、配布条件を確認したテスト ROM（blargg 系など）を足す
 4. ~~ライブラリを更新する（Go のバージョン、`golang.org/x/xerrors` → 標準の `errors`、`github.com/golang/mock` → `go.uber.org/mock` など）~~（PR #11 で完了）
 5. ~~ebiten v2 へ移行する~~（PR #12 で完了）
 6. ~~マッパー0の市販 ROM が最初のステージをクリアできるところまで動かす（PPU・Bus・CPU の既知の課題を直す）~~（PR #14 で完了）

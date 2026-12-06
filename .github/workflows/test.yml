@@ -44,6 +44,12 @@ jobs:
       - name: Check go mod tidy
         run: make check-tidy
 
+      # 自作のテスト ROM（test/roms/input-test）をソースから作り直し、コミット済みの .nes と一致するか確かめる
+      - name: Check test ROMs are up to date
+        run: |
+          sudo apt-get install -y cc65
+          make check-roms
+
       # まずエミュレータ本体を cgo なしでテストし（ebiten に依存していないことの確認）、次に全体をテストする。
       # test/it は nestest の実行ログと全行照合する
       - name: Test

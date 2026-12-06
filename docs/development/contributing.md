@@ -42,6 +42,8 @@ make check-mock  # モックを作り直して差分が出たら失敗
 make check-tidy  # go mod tidy で差分が出たら失敗
 make test        # make test-core のあと go test ./...
 make test-core   # エミュレータ本体（pkg/frontend と cmd 以外）だけを cgo なしでテスト（GL / X11 が無くても動く）
+make roms        # 自作のテスト ROM をソースからビルド。.s を変えたら実行して .nes もコミットする（cc65 が要る。brew install cc65 / apt install cc65）
+make check-roms  # 自作のテスト ROM を作り直して差分が出たら失敗
 
 # 特定のテストだけ
 go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
@@ -90,6 +92,7 @@ go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
 | golangci-lint の基本セット | errcheck・govet・ineffassign・staticcheck・unused・misspell、gofmt | `.golangci.yml` |
 | `make check-mock` | interface を変えたらモックを作り直す（[testing.md](./testing.md#モックの作り直し)） | `Makefile` |
 | `make check-tidy` | `go.mod` / `go.sum` を整理しておく | `Makefile` |
+| `make check-roms` | 自作のテスト ROM のソースを変えたら `.nes` も作り直してコミットする（[testing.md](./testing.md#テスト用-rom)） | `Makefile` |
 | Claude Code のフック | Claude が編集した `.go` に gofmt をかける。master 上での `git commit` を止める | `.claude/settings.json`・`.claude/hooks/` |
 
 Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っている）。
@@ -100,7 +103,7 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
-| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make test`（`make test-core` を含む） |
+| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make check-roms`（cc65 を入れて実行） → `make test`（`make test-core` を含む） |
 | `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
 | `release.yml` | ubuntu-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go`）に添付、`v*` タグの push で GitHub Release に登録 |
 
