@@ -19,10 +19,11 @@ type Renderer struct {
 	imageBuf *ebiten.Image
 
 	// mu は、エミュレータの goroutine（Render）と ebiten のゲームループ（Draw）の間で受け渡す値を守る
-	mu               sync.Mutex
-	pixels           []byte // Render が作った最新のフレーム。Draw で imageBuf に書き込むまで保持する
-	lastRenderedTime time.Time
-	fps              float64
+	mu        sync.Mutex
+	pixels    []byte    // Render が作った最新のフレーム。Draw で imageBuf に書き込むまで保持する
+	fpsStart  time.Time // FPS を数え始めた時刻
+	fpsFrames int       // fpsStart から受け取ったフレーム数
+	fps       float64   // 直近 fpsInterval のあいだの平均 FPS
 
 	nextFrameTime time.Time // 次のフレームを渡してよい時刻（エミュレータを実機の速さに合わせる）
 	waitFrame     bool      // Render でフレームの時刻まで待つか。音を鳴らすときは AudioPlayer が速さを合わせるので待たない
@@ -107,10 +108,28 @@ func (m *Renderer) Render(s *domain.Screen) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pixels = p
-	m.fps = 1 / time.Since(m.lastRenderedTime).Seconds()
-	m.lastRenderedTime = time.Now()
+	m.countFrame(time.Now())
 
 	return nil
+}
+
+// fpsInterval ... FPS を平均する長さ
+const fpsInterval = time.Second
+
+// countFrame ... m.mu を持ったまま呼ぶ。フレームを数え、fpsInterval ごとに平均の FPS を更新する。
+// 1 フレームごとの間隔から求めると、音声で速さを合わせるとき（AudioPlayer は 512 サンプルずつ待つので、
+// フレームの間隔がそろわない）に、待たずに続いたフレームで 200 などの大きな値になるため、平均をとる
+func (m *Renderer) countFrame(now time.Time) {
+	if m.fpsStart.IsZero() {
+		m.fpsStart = now
+		return
+	}
+	m.fpsFrames++
+	if elapsed := now.Sub(m.fpsStart); elapsed >= fpsInterval {
+		m.fps = float64(m.fpsFrames) / elapsed.Seconds()
+		m.fpsStart = now
+		m.fpsFrames = 0
+	}
 }
 
 // toPixels ...
