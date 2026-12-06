@@ -142,12 +142,12 @@ func TestLauncherMainMenu(t *testing.T) {
 		{
 			name:      "when nothing is saved, show browse and quit",
 			config:    nil,
-			wantItems: []string{"Browse files...", "Quit"},
+			wantItems: []string{"フォルダをたどって選ぶ...", "終了"},
 		},
 		{
 			name:      "when recent roms and rom folder are saved, show them",
 			config:    &launcher.Config{RecentROMs: []string{"/a/b.nes"}, ROMDir: "/roms"},
-			wantItems: []string{"Recent ROMs", "ROM folder: /roms", "Browse files...", "Quit"},
+			wantItems: []string{"最近使った ROM", "ROM のフォルダ: /roms", "フォルダをたどって選ぶ...", "終了"},
 		},
 	}
 
@@ -344,7 +344,7 @@ func TestLauncherPause(t *testing.T) {
 			name:        "when esc is pressed in game, open menu and pause",
 			keys:        []launcher.Key{launcher.KeyBack},
 			wantVisible: true,
-			wantItems:   []string{"Resume", "Power cycle (restart this ROM)", "Play input script...", "Recent ROMs", "Browse files...", "Quit"},
+			wantItems:   []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトを再生する...", "最近使った ROM", "フォルダをたどって選ぶ...", "終了"},
 		},
 		{
 			name:        "when esc is pressed in menu, close it and resume",
@@ -454,7 +454,7 @@ func TestLauncherDrop(t *testing.T) {
 			name:       "when folder is dropped, use it as rom folder and list roms",
 			drop:       "roms",
 			wantROMDir: "roms",
-			wantTitle:  "ROM folder: ",
+			wantTitle:  "ROM のフォルダ: ",
 		},
 		{
 			name:        "when script and rom are dropped together, open the rom",
@@ -492,7 +492,7 @@ func TestLauncherDrop(t *testing.T) {
 				if v.Title != tt.wantTitle+want {
 					t.Errorf("wrong title\ngot : %#v\nwant: %#v", v.Title, tt.wantTitle+want)
 				}
-				wantItems := []string{"[Change folder...]", "a.nes", "b.nes"}
+				wantItems := []string{"[フォルダを変える...]", "a.nes", "b.nes"}
 				if !reflect.DeepEqual(v.Items, wantItems) {
 					t.Errorf("wrong items\ngot : %#v\nwant: %#v", v.Items, wantItems)
 				}
@@ -524,31 +524,31 @@ func TestLauncherBrowse(t *testing.T) {
 			name:      "when browse is chosen, list home dir",
 			keys:      []launcher.Key{launcher.KeyEnter},
 			wantTitle: dir,
-			wantItems: []string{"[Use this folder as the ROM folder]", "../", "games/", "top.nes"},
+			wantItems: []string{"[このフォルダを ROM のフォルダにする]", "../", "games/", "top.nes"},
 		},
 		{
 			name:      "when folder is chosen, list it",
 			keys:      []launcher.Key{launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter},
 			wantTitle: games,
-			wantItems: []string{"[Use this folder as the ROM folder]", "../", "deep/", "x.nes"},
+			wantItems: []string{"[このフォルダを ROM のフォルダにする]", "../", "deep/", "x.nes"},
 		},
 		{
 			name:      "when parent is chosen, list parent",
 			keys:      []launcher.Key{launcher.KeyDown, launcher.KeyEnter},
 			wantTitle: dir,
-			wantItems: []string{"[Use this folder as the ROM folder]", "../", "games/", "top.nes"},
+			wantItems: []string{"[このフォルダを ROM のフォルダにする]", "../", "games/", "top.nes"},
 		},
 		{
 			name:       "when folder is used as rom folder, list roms in it",
 			keys:       []launcher.Key{launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter, launcher.KeyUp, launcher.KeyUp, launcher.KeyEnter},
-			wantTitle:  "ROM folder: " + games,
-			wantItems:  []string{"[Change folder...]", "x.nes"},
+			wantTitle:  "ROM のフォルダ: " + games,
+			wantItems:  []string{"[フォルダを変える...]", "x.nes"},
 			wantROMDir: games,
 		},
 		{
 			name:       "when back is pressed, show rom folder in main menu",
 			keys:       []launcher.Key{launcher.KeyBack},
-			wantItems:  []string{"ROM folder: " + games, "Browse files...", "Quit"},
+			wantItems:  []string{"ROM のフォルダ: " + games, "フォルダをたどって選ぶ...", "終了"},
 			wantROMDir: games,
 		},
 		{
@@ -588,7 +588,7 @@ func TestLauncherView(t *testing.T) {
 	dir := t.TempDir()
 	makeTree(t, dir, "1.nes", "2.nes", "3.nes", "4.nes", "5.nes", "6.nes")
 	l := newLauncher(t, dir, &fakeFactory{}, &launcher.Config{ROMDir: dir})
-	l.Press(launcher.KeyEnter) // ROM folder（項目は Change folder と 6 つの ROM）
+	l.Press(launcher.KeyEnter) // ROM のフォルダ（項目はフォルダを変えると 6 つの ROM）
 
 	tests := []struct {
 		name       string
@@ -600,7 +600,7 @@ func TestLauncherView(t *testing.T) {
 	}{
 		{
 			name:       "when page is opened, show from the top",
-			wantItems:  []string{"[Change folder...]", "1.nes", "2.nes"},
+			wantItems:  []string{"[フォルダを変える...]", "1.nes", "2.nes"},
 			wantCursor: 0,
 			wantBelow:  true,
 		},
@@ -767,22 +767,22 @@ func TestLauncherScriptMenu(t *testing.T) {
 			name:        "when play input script is chosen, list scripts in rom folder",
 			keys:        []launcher.Key{launcher.KeyBack, launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter},
 			wantVisible: true,
-			wantTitle:   "Input scripts: " + dir,
-			wantItems:   []string{"[Browse...]", "bad.txt", "s1.txt"},
+			wantTitle:   "入力スクリプト: " + dir,
+			wantItems:   []string{"[フォルダをたどって選ぶ...]", "bad.txt", "s1.txt"},
 		},
 		{
 			name:        "when broken script is chosen, show error",
 			keys:        []launcher.Key{launcher.KeyDown, launcher.KeyEnter},
 			wantVisible: true,
-			wantTitle:   "Cannot read bad.txt",
-			wantItems:   []string{"(failed to parse script; path: " + filepath.Join(dir, "bad.txt") + ": failed to parse script, frames is invalid; line: 1, value: \"x\")", "Cancel"},
+			wantTitle:   "bad.txt を読めません",
+			wantItems:   []string{"(failed to parse script; path: " + filepath.Join(dir, "bad.txt") + ": failed to parse script, frames is invalid; line: 1, value: \"x\")", "キャンセル"},
 		},
 		{
 			name:        "when cancel is chosen, go back to the list",
 			keys:        []launcher.Key{launcher.KeyDown, launcher.KeyEnter},
 			wantVisible: true,
-			wantTitle:   "Input scripts: " + dir,
-			wantItems:   []string{"[Browse...]", "bad.txt", "s1.txt"},
+			wantTitle:   "入力スクリプト: " + dir,
+			wantItems:   []string{"[フォルダをたどって選ぶ...]", "bad.txt", "s1.txt"},
 		},
 		{
 			name:        "when browse is chosen, list folders and scripts",
@@ -795,8 +795,8 @@ func TestLauncherScriptMenu(t *testing.T) {
 			name:        "when script is chosen, ask how to play it",
 			keys:        []launcher.Key{launcher.KeyDown, launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter},
 			wantVisible: true,
-			wantTitle:   "Play s1.txt (3 frames)",
-			wantItems:   []string{"From power-on (restart the ROM, then play)", "From now (continue the game)", "Cancel"},
+			wantTitle:   "s1.txt を再生する（3 フレーム）",
+			wantItems:   []string{"電源を入れたところから（ROM を最初から動かして再生）", "いまから（ゲームの続きで再生）", "キャンセル"},
 		},
 		{
 			name:        "when from now is chosen, close menu and play",
@@ -908,7 +908,7 @@ func TestLauncherDropScript(t *testing.T) {
 		wantTitle   string
 		wantMessage bool
 	}{
-		{name: "when script is dropped in game, ask how to play it", running: true, wantTitle: "Play s.txt (2 frames)"},
+		{name: "when script is dropped in game, ask how to play it", running: true, wantTitle: "s.txt を再生する（2 フレーム）"},
 		{name: "when script is dropped without rom, show message", running: false, wantTitle: "nes-go", wantMessage: true},
 	}
 	for _, tt := range tests {
@@ -955,8 +955,8 @@ func TestLauncherStopScript(t *testing.T) {
 			stop: func(t *testing.T, l *launcher.Launcher, dir string) {
 				l.Press(launcher.KeyBack)
 				items := l.View(20).Items
-				if len(items) < 3 || !strings.HasPrefix(items[2], "Stop input script (") || !strings.HasSuffix(items[2], "/1000000)") {
-					t.Fatalf("wrong items\ngot : %#v\nwant: Stop input script (n/1000000) at 3rd", items)
+				if len(items) < 3 || !strings.HasPrefix(items[2], "入力スクリプトを止める（") || !strings.HasSuffix(items[2], "/1000000）") {
+					t.Fatalf("wrong items\ngot : %#v\nwant: 入力スクリプトを止める（n/1000000） at 3rd", items)
 				}
 				l.Press(launcher.KeyDown)
 				l.Press(launcher.KeyDown)

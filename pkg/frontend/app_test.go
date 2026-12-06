@@ -14,8 +14,8 @@ func TestPrintable(t *testing.T) {
 		want string
 	}{
 		{name: "when string is ascii, keep it", in: "game-1.nes", want: "game-1.nes"},
-		{name: "when string has non ascii, replace each rune with ?", in: "ゲーム.nes", want: "???.nes"},
-		{name: "when string has control code, replace it with ?", in: "a\tb", want: "a?b"},
+		{name: "when string is japanese, keep it", in: "ゲーム.nes", want: "ゲーム.nes"},
+		{name: "when string has control code, replace it with ?", in: "a\tb\n", want: "a?b?"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -27,23 +27,29 @@ func TestPrintable(t *testing.T) {
 }
 
 func TestTruncate(t *testing.T) {
+	face, err := newMenuFace()
+	if err != nil {
+		t.Fatalf("failed to load font: %v", err)
+	}
+	width := func(s string) float64 { return textWidth(s, face) }
 	tests := []struct {
 		name      string
 		in        string
-		n         int
+		width     float64
 		wantRight string
 		wantLeft  string
 	}{
-		{name: "when string fits, keep it", in: "abcdef", n: 6, wantRight: "abcdef", wantLeft: "abcdef"},
-		{name: "when string is too long, cut it with ...", in: "abcdefgh", n: 6, wantRight: "abc...", wantLeft: "...fgh"},
-		{name: "when n is 3 or less, cut it without ...", in: "abcdefgh", n: 2, wantRight: "ab", wantLeft: "gh"},
+		{name: "when string fits, keep it", in: "abcdef", width: width("abcdef"), wantRight: "abcdef", wantLeft: "abcdef"},
+		{name: "when string is too long, cut it with ellipsis", in: "abcdefgh", width: width("abc…"), wantRight: "abc…", wantLeft: "…fgh"},
+		{name: "when japanese string is too long, cut it by rune", in: "日本語のファイル名.nes", width: width("日本語…"), wantRight: "日本語…", wantLeft: "…名.nes"},
+		{name: "when width is narrower than ellipsis, return empty", in: "abcdefgh", width: 1, wantRight: "", wantLeft: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := truncateRight(tt.in, tt.n); got != tt.wantRight {
+			if got := truncateRight(tt.in, tt.width, face); got != tt.wantRight {
 				t.Errorf("wrong truncateRight\ngot : %#v\nwant: %#v", got, tt.wantRight)
 			}
-			if got := truncateLeft(tt.in, tt.n); got != tt.wantLeft {
+			if got := truncateLeft(tt.in, tt.width, face); got != tt.wantLeft {
 				t.Errorf("wrong truncateLeft\ngot : %#v\nwant: %#v", got, tt.wantLeft)
 			}
 		})
@@ -119,7 +125,7 @@ func TestPlaybackLabel(t *testing.T) {
 		total int
 		want  string
 	}{
-		{name: "when script is playing, show frame and total", frame: 12, total: 300, want: "SCRIPT 12/300 (Esc: menu)"},
+		{name: "when script is playing, show frame and total", frame: 12, total: 300, want: "スクリプト再生中 12/300（Esc: メニュー）"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

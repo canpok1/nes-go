@@ -7,24 +7,23 @@ import (
 	"nes-go/pkg/domain"
 	"nes-go/pkg/launcher"
 	"nes-go/pkg/log"
-	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 const (
-	// appScale ... ウィンドウの中の論理的な画面を NES の解像度の何倍にするか。メニューの文字（6x16 ドット）を読める大きさにするため 2 倍にする
+	// appScale ... ウィンドウの中の論理的な画面を NES の解像度の何倍にするか。メニューの文字（16 ドット）を読める大きさにするため 2 倍にする
 	appScale = 2
 	// appWidth・appHeight ... 論理的な画面の大きさ
 	appWidth  = domain.ResolutionWidth * appScale
 	appHeight = domain.ResolutionHeight * appScale
 
-	// メニューの文字の大きさ（ebitenutil.DebugPrint のフォント）と配置
-	charWidth   = 6
-	lineHeight  = 16
+	// メニューの行の高さ（文字の大きさは font.go の menuFontSize）と配置
+	lineHeight  = 24
 	menuMargin  = 16
 	menuItemTop = menuMargin + lineHeight*3 // 見出し・説明・空行の下から項目を並べる
 	menuFooter  = 2                         // 下に残す行（メッセージ・操作の説明）
@@ -37,6 +36,7 @@ const (
 var (
 	menuBackground = color.RGBA{0x00, 0x00, 0x00, 0xd0}
 	menuCursor     = color.RGBA{0x30, 0x50, 0xa0, 0xff}
+	menuWarning    = color.RGBA{0xff, 0xd0, 0x60, 0xff}
 )
 
 // App ... ROM を選ぶメニューとゲームの画面を出すウィンドウ（ebiten.Game の実装）。
@@ -46,6 +46,7 @@ type App struct {
 	launcher *launcher.Launcher
 	title    string
 	scale    float64
+	face     text.Face // メニューの文字のフォント。Run で読み込む
 
 	cursorX, cursorY int              // 前のゲームループでのマウスの位置
 	wheel            wheelAccumulator // ホイールの回転
@@ -66,6 +67,11 @@ func (a *App) Renderer() domain.Renderer {
 func (a *App) Run(l *launcher.Launcher) error {
 	a.launcher = l
 	defer l.Close()
+	face, err := newMenuFace()
+	if err != nil {
+		return err
+	}
+	a.face = face
 	ebiten.SetWindowSize(int(float64(domain.ResolutionWidth)*a.scale), int(float64(domain.ResolutionHeight)*a.scale))
 	ebiten.SetWindowTitle(a.title)
 	if err := ebiten.RunGame(a); err != nil {
@@ -203,91 +209,69 @@ func (a *App) Draw(screen *ebiten.Image) {
 		if playing, frame, total := l.Playback(); playing {
 			// 入力スクリプトを再生しているあいだは、右上に進み具合を出す（キーの操作は効かない）
 			label := playbackLabel(frame, total)
-			ebitenutil.DebugPrintAt(screen, label, appWidth-len(label)*charWidth-4, 0)
+			w := textWidth(label, a.face)
+			vector.FillRect(screen, float32(appWidth-w-8), 0, float32(w+8), lineHeight, menuBackground, false)
+			a.drawText(screen, label, appWidth-w-4, 0, color.White)
 		}
 		return
 	}
-	drawMenu(screen, l)
+	a.drawMenu(screen, l)
 }
 
 // playbackLabel ... 入力スクリプトを再生しているあいだ、画面の右上に出す文字
 func playbackLabel(frame, total int) string {
-	return fmt.Sprintf("SCRIPT %d/%d (Esc: menu)", frame, total)
+	return fmt.Sprintf("スクリプト再生中 %d/%d（Esc: メニュー）", frame, total)
 }
 
 // menuRows ... メニューの項目を並べられる行数
 const menuRows = (appHeight-menuItemTop-menuMargin)/lineHeight - menuFooter
 
-// menuCols ... 1行に書ける文字数
-const menuCols = (appWidth - menuMargin*2) / charWidth
+// menuTextWidth ... 1行に書ける文字の幅（右端にスクロールの印を置く場所を残す）
+const menuTextWidth = appWidth - menuMargin*3
 
-func drawMenu(screen *ebiten.Image, l *launcher.Launcher) {
+// menuHelp ... メニューの下に出す操作の説明
+func menuHelp(running bool) string {
+	if running {
+		return "↑↓: 選ぶ  Enter/クリック: 決める  Esc: 戻る・ゲームに戻る"
+	}
+	return "↑↓: 選ぶ  Enter/クリック: 決める  Esc: 戻る"
+}
+
+func (a *App) drawMenu(screen *ebiten.Image, l *launcher.Launcher) {
 	vector.FillRect(screen, 0, 0, appWidth, appHeight, menuBackground, false)
 
 	v := l.View(menuRows)
-	ebitenutil.DebugPrintAt(screen, truncateLeft(printable(v.Title), menuCols), menuMargin, menuMargin)
-	ebitenutil.DebugPrintAt(screen, truncateRight(printable(v.Hint), menuCols), menuMargin, menuMargin+lineHeight)
+	a.drawText(screen, truncateLeft(printable(v.Title), menuTextWidth, a.face), menuMargin, menuMargin, color.White)
+	a.drawText(screen, truncateRight(printable(v.Hint), menuTextWidth, a.face), menuMargin, menuMargin+lineHeight, color.White)
 
 	for i, label := range v.Items {
 		y := menuItemTop + i*lineHeight
-		prefix := "  "
 		if i == v.Cursor {
 			vector.FillRect(screen, menuMargin-4, float32(y), appWidth-(menuMargin-4)*2, lineHeight, menuCursor, false)
-			prefix = "> "
 		}
-		ebitenutil.DebugPrintAt(screen, truncateRight(prefix+printable(label), menuCols), menuMargin, y)
+		a.drawText(screen, truncateRight(printable(label), menuTextWidth, a.face), menuMargin, float64(y), color.White)
 	}
 	if v.HasAbove {
-		ebitenutil.DebugPrintAt(screen, "^", appWidth-menuMargin, menuItemTop)
+		a.drawText(screen, "▲", appWidth-menuMargin*2, menuItemTop, color.White)
 	}
 	if v.HasBelow {
-		ebitenutil.DebugPrintAt(screen, "v", appWidth-menuMargin, menuItemTop+(menuRows-1)*lineHeight)
+		a.drawText(screen, "▼", appWidth-menuMargin*2, float64(menuItemTop+(menuRows-1)*lineHeight), color.White)
 	}
 
 	footerY := appHeight - menuMargin - lineHeight*menuFooter
 	if v.Message != "" {
-		ebitenutil.DebugPrintAt(screen, truncateRight("! "+printable(v.Message), menuCols), menuMargin, footerY)
+		a.drawText(screen, truncateRight("! "+printable(v.Message), menuTextWidth, a.face), menuMargin, float64(footerY), menuWarning)
 	}
-	help := "Up/Down: move  Enter/Click: select  Esc: back"
-	if l.Running() {
-		help = "Up/Down: move  Enter/Click: select  Esc: back / resume"
-	}
-	ebitenutil.DebugPrintAt(screen, help, menuMargin, footerY+lineHeight)
+	a.drawText(screen, menuHelp(l.Running()), menuMargin, float64(footerY+lineHeight), color.White)
 }
 
-// printable ... DebugPrint のフォントに無い文字（ASCII 以外）を「?」にする
-func printable(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r < 0x20 || r > 0x7e {
-			b.WriteByte('?')
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
-// truncateRight ... n 文字を超えたら末尾を「...」にする
-func truncateRight(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	if n <= 3 {
-		return s[:n]
-	}
-	return s[:n-3] + "..."
-}
-
-// truncateLeft ... n 文字を超えたら先頭を「...」にする（パスの末尾を残すため）
-func truncateLeft(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	if n <= 3 {
-		return s[len(s)-n:]
-	}
-	return "..." + s[len(s)-(n-3):]
+// drawText ... 1行ぶんの文字を、左上が (x, y) の行の高さの中で上下中央に描く
+func (a *App) drawText(screen *ebiten.Image, s string, x, y float64, c color.Color) {
+	m := a.face.Metrics()
+	op := &text.DrawOptions{}
+	op.GeoM.Translate(x, y+(lineHeight-(m.HAscent+m.HDescent))/2)
+	op.ColorScale.ScaleWithColor(c)
+	text.Draw(screen, s, a.face, op)
 }
 
 // Layout ... ebiten.Game の実装。論理的な画面の大きさは NES の解像度の appScale 倍で固定し、ウィンドウに合わせて拡大する
