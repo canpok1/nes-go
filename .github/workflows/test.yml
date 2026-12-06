@@ -1,0 +1,39 @@
+name: test
+
+on:
+  push:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # go.mod の go 1.13 は古すぎるため、現行の Go を明示する
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      # ebiten v1 は cgo で GL / X11 を使い、パッケージの初期化時にウィンドウシステムを要求する。
+      # そのためビルド用の開発ライブラリと、画面の代わりになる Xvfb を入れる。
+      - name: Install GL / X11 libraries and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev xvfb
+
+      - name: Verify formatting
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+      - name: Vet
+        run: go vet ./...
+
+      # test/it は nestest の実行ログと全行照合する
+      - name: Test
+        run: xvfb-run -a go test ./...
