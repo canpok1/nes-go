@@ -18,5 +18,7 @@ func setupPlatform(app *frontend.App, opts *launcher.Options) {
 	}
 	picker := frontend.NewFilePicker()
 	app.SetFileSource(picker)
+	// 指で操作する端末（スマートフォンなど）では、最初から画面にコントローラーを出す
+	app.SetTouchMode(frontend.IsTouchDevice())
 	opts.Browser = &launcher.BrowserOptions{Storage: storage, PickFile: picker.Pick}
 }

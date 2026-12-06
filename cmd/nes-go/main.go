@@ -83,7 +83,7 @@ func main() {
 	opts := launcher.Options{
 		NewMachine: newMachine,
 		Renderer:   app.Renderer(),
-		Pad:        makePad1(),
+		Pad:        app.TouchPad(makePad1()),
 	}
 	// 設定の置き場所と ROM の開き方は、デスクトップとブラウザで違う（platform_*.go）
 	setupPlatform(app, &opts)

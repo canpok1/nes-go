@@ -75,6 +75,8 @@ python3 -m http.server -d build/web 8000   # http://localhost:8000/ を開く（
 - ブラウザはファイルをパスで開けないので、ROM と入力スクリプトはドラッグ&ドロップかファイルを選ぶ画面で中身を受け取る（`Launcher.DropFiles`）。フォルダをたどる画面・ROM のフォルダ・「終了」は出さない
 - 設定と最近使った ROM の中身は localStorage（キーは `nes-go/` で始まる）に置く。入りきらないときは最近使った ROM の古いものから忘れる
 - 音はブラウザの決まりで、ページをクリックするかキーを押してから鳴る。ebiten がまとめて読むので、リングバッファの上限をデスクトップより多くしている（`pkg/frontend/audio_js.go`）
+- スマートフォンなど指で操作する端末（CSS の `pointer: coarse`）では、横向きでエミュレータを画面いっぱいに広げ、ゲーム画面の左右にコントローラーを描く（`pkg/frontend/touch.go`）。縦向きなら `index.html` が横にするよう案内する。メニューの項目は指を離したときに決める。ブラウザがファイルを選ぶ画面を出せるのは、指を離した（touchend）直後だけのため。間に合わないときは `game.html` が「ファイルを選ぶ」ボタンを出す。スマートフォンのブラウザは知らない拡張子を `accept` に書くとファイルを選べなくなることがあるので、指で操作する端末では絞らない
+- 手元でスマートフォンの見た目を確かめるには、Playwright の `devices['iPhone 13 landscape']` などで開き、CDP の `Input.dispatchTouchEvent` で触る（同時押しもできる）。自作の入力テスト ROM を開くと、押したボタンの枠が塗られる
 - Go の WebAssembly は1スレッドで動き、ネイティブより4倍ほど遅い。CPU の命令ごとの割り当てと defer を避けているのはこのため（AccuracyCoin の 1200 フレームで、ネイティブ約 370 fps に対し Node.js の WebAssembly で約 85 fps）
 
 ## 実 ROM での動作確認（ヘッドレス）

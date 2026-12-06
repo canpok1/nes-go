@@ -144,3 +144,12 @@ func (p *FilePicker) TakeFiles() []launcher.File {
 	p.files = nil
 	return files
 }
+
+// IsTouchDevice ... 主な入力が指（タッチパネル）の端末か。CSS の pointer: coarse で見分ける
+func IsTouchDevice() bool {
+	v, err := call(func() js.Value { return js.Global().Call("matchMedia", "(pointer: coarse)") })
+	if err != nil || !v.Truthy() {
+		return false
+	}
+	return v.Get("matches").Truthy()
+}

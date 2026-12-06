@@ -24,6 +24,8 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
   audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
   app.go              ウィンドウ（ebiten.Game の実装）。ゲームの画面にメニューを重ねて描き、キー・マウス・ドラッグ&ドロップを pkg/launcher に渡す
+  touch.go            タッチ操作。横長の画面の中央にゲーム画面、左に十字キー、右に SELECT・START と B・A を置き、指の位置をパッドのボタン（touchPad）と
+                      メニューの操作に直す。touch_draw.go がコントローラーを描く。一度でも画面を触るか、指で操作する端末のブラウザ版で有効になる
   font.go             メニューの文字のフォント（fonts/ を go:embed で埋め込む）の読み込みと、描いた幅での文字列の切り詰め
   fonts/mplus1p/      同梱フォント M PLUS 1p（SIL Open Font License 1.1。入手元とライセンス文も置く）
   browser_js.go       ブラウザ版だけ。localStorage（launcher.Storage の実装）と、ページのファイルを選ぶ画面から届くファイルの受け取り

@@ -7,7 +7,19 @@
 <style>
   body { margin: 0 auto; padding: 16px; max-width: 800px; font-family: sans-serif; line-height: 1.6; color: #222; }
   h1 { font-size: 1.4em; margin: 0 0 8px; }
+  .screen-wrap { position: relative; }
   #screen { display: block; width: 100%; aspect-ratio: 16 / 15; border: 0; background: #000; }
+  #rotate { display: none; position: absolute; inset: 0; flex-direction: column; align-items: center; justify-content: center; background: #000; color: #e6d8b0; text-align: center; }
+  #rotate .icon { font-size: 3em; }
+  /* 指で操作する端末（スマートフォンなど）は横向きで遊ぶ。縦向きなら横にするよう案内する */
+  @media (pointer: coarse) and (orientation: portrait) {
+    #rotate { display: flex; }
+  }
+  /* 横向きなら、エミュレータを画面いっぱいに広げる（中央にゲーム画面、左右にコントローラー） */
+  @media (pointer: coarse) and (orientation: landscape) {
+    body { overflow: hidden; }
+    #screen { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; aspect-ratio: auto; z-index: 10; }
+  }
   .buttons { margin: 8px 0; display: flex; gap: 8px; flex-wrap: wrap; }
   button { font-size: 1em; padding: 4px 12px; }
   table { border-collapse: collapse; }
@@ -18,7 +30,10 @@
 <body>
 <h1>nes-go <span class="note">__VERSION__</span></h1>
 
-<iframe id="screen" src="game.html" title="nes-go" allow="autoplay"></iframe>
+<div class="screen-wrap">
+  <iframe id="screen" src="game.html" title="nes-go" allow="autoplay"></iframe>
+  <div id="rotate"><div class="icon">↻</div><p>スマートフォンでは画面を横向きにして遊んでください。<br>横にすると、ゲーム画面の左右にコントローラーが出ます。</p></div>
+</div>
 
 <div class="buttons">
   <button id="open-rom">ROM ファイルを開く</button>
@@ -42,6 +57,7 @@ ROM ファイル（.nes）を画面にドラッグ&amp;ドロップするか、�
   <li>ROM は各自で用意してください。このページには ROM を置いていません。</li>
   <li>選んだ ROM はこのブラウザの中だけで動かし、どこにも送信しません。次に開くときのために、最近使った ROM はこのブラウザ（localStorage）に保存します。</li>
   <li>音は、画面をクリックするかキーを押してから鳴り始めます（ブラウザの決まりです）。</li>
+  <li>スマートフォンでは画面を横向きにすると、ゲーム画面の左に十字キー、右に SELECT・START と B・A が出ます。左上の「メニュー」で Esc と同じメニューを開けます。メニューは十字キーと A（決める）・B（戻る）か、項目を指で触って選びます。</li>
   <li>入力スクリプト（.txt）は、ゲーム中に画面へドロップするか「入力スクリプトを再生」から選ぶと再生できます。</li>
 </ul>
 
