@@ -1,0 +1,36 @@
+name: pr-checklist
+
+# PR 本文の「PR作成者向けチェックリスト」がすべてチェックされているかを確かめる（docs/development/review.md）。
+# - ドラフトの PR は確かめない（作業中はチェックが残っていてよい）。ドラフトに戻したときも走らせ、失敗の表示を消す
+# - ドラフトでない PR の本文にテンプレートの項目がそろっていない、またはチェックが残っていたら失敗させる
+#   （GITHUB_TOKEN では PR をドラフトに戻せない（convertPullRequestToDraft が FORBIDDEN になる）ため、失敗させるだけにしている）
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checklist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip draft
+        if: github.event.pull_request.draft
+        run: echo "ドラフトの PR なのでチェックリストは確かめません"
+
+      - uses: actions/checkout@v7
+        if: ${{ !github.event.pull_request.draft }}
+
+      # テンプレートのチェックリストの項目が本文にすべてあり、すべてチェックされているかを確かめる。
+      # 節ごと消した・項目を消した・チェックし忘れた、のいずれも失敗になる
+      - name: Verify checklist
+        if: ${{ !github.event.pull_request.draft }}
+        run: |
+          # 本文は信頼できない入力なので、式展開せずイベントのファイルから読む
+          jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/pr_body.md"
+          python3 -I .github/scripts/check_pr_checklist.py .github/pull_request_template.md "$RUNNER_TEMP/pr_body.md"
