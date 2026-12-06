@@ -75,15 +75,6 @@ func (p *PPU) incrementPPUADDR() {
 	}
 }
 
-// flatten ...
-func flatten(org [][]byte) []byte {
-	flat := []byte{}
-	for _, o := range org {
-		flat = append(flat, o...)
-	}
-	return flat
-}
-
 // ReadRegisters ...
 func (p *PPU) ReadRegisters(addr domain.Address) (byte, error) {
 	var data byte

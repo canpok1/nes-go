@@ -16,10 +16,6 @@ type PPURegisters struct {
 	PPUScroll *PPUScroll // 0x2005	PPUSCROLL	W	背景スクロールオフセット	背景スクロール値
 	PPUAddr   *PPUAddr   // 0x2006	PPUADDR	W	PPUメモリアドレス	書き込むPPUメモリ領域のアドレス
 	OAMDMA    byte       // 0x4014  OAMDMA W
-
-	ppuaddrWriteCount uint8          // PPUADDRへの書き込み回数（0→1→2→1→2→...と遷移）
-	ppuaddrBuf        domain.Address // 組み立て中のPPUADDR
-	ppuaddrFull       domain.Address // 組み立て済のPPUADDR
 }
 
 // NewPPURegisters ...
@@ -355,7 +351,6 @@ func (p *PPUInternalRegisters) IncrementHorizontal() {
 	// ネームテーブルをまたぐ
 	p.v = p.v & (^uint16(0x001F)) // x = 0
 	p.v = p.v ^ uint16(0x0400)    // ネームテーブル切り替え
-	return
 }
 
 // IncrementVertical ... 垂直方向のインクリメント(1px単位)
@@ -370,15 +365,16 @@ func (p *PPUInternalRegisters) IncrementVertical() {
 	// 以下、ネームテーブルのY座標のインクリメントが必要
 
 	y := (p.v & 0x03E0) >> 5
-	if y == domain.NameTableHeight-1 {
+	switch y {
+	case domain.NameTableHeight - 1:
 		// ネームテーブルをまたぐ
 		y = 0
 		p.v = p.v ^ uint16(0x0800) // ネームテーブル切り替え
-	} else if y == 31 {
+	case 31:
 		// ネームテーブルが範囲外
 		y = 0
 		// ネームテーブルは切り替えられない
-	} else {
+	default:
 		y++
 	}
 	p.v = (p.v & (^uint16(0x03E0))) | (y << 5)

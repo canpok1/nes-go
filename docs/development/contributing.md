@@ -61,11 +61,6 @@ README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` �
 | `make check-tidy` | `go.mod` / `go.sum` を整理しておく | `Makefile` |
 | Claude Code のフック | Claude が編集した `.go` に gofmt をかける。master 上での `git commit` を止める | `.claude/settings.json`・`.claude/hooks/` |
 
-導入前からある golangci-lint の違反は、いったん報告しないようにしている（直すのは別の PR）。
-
-- `.golangci.yml` の `new-from-rev` で、導入時点の master（PR #3 のマージコミット）より後に追加・変更した行だけを報告する。既存の行を書き換えると、その行の既存の違反も報告される
-- 既存の違反の一覧は [roadmap.md](./roadmap.md#ツールで見つかっている既存の違反)。直したら `new-from-rev` を外す
-
 Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っている）。
 
 ## CI
@@ -78,7 +73,6 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 | `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
 | `release.yml` | macos-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
 
-- `test.yml` は `new-from-rev` のために `fetch-depth: 0` で全履歴を取得している
 - macOS 向けは amd64 のみ（`.goreleaser.yaml`）。ebiten v1.10.2 は darwin/arm64 でビルドできないため。Apple Silicon では Rosetta 2 で動かす
 - PR を出す前に、手元で `make check` と `make test` を通しておく
 

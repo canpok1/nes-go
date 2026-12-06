@@ -15,9 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          # golangci-lint の new-from-rev が基準のコミットを参照するため、履歴をすべて取得する
-          fetch-depth: 0
 
       # go.mod の go 1.13 は古すぎるため、現行の Go を明示する
       - uses: actions/setup-go@v7
@@ -39,7 +36,6 @@ jobs:
         run: go vet ./...
 
       # depguard（レイヤー間の依存ルール）・forbidigo・基本セット。設定は .golangci.yml
-      # 導入前からある違反は new-from-rev で除外している
       - name: Lint
         run: make lint
 

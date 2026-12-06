@@ -10,7 +10,6 @@ import (
 // Bus ...
 type Bus struct {
 	wram       []byte
-	wramMirror []byte
 	io         []byte
 	exrom      []byte
 	exram      []byte
@@ -93,7 +92,7 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 	}
 
 	// 0x0000～0x07FF	0x0800	WRAM
-	if addr >= 0x0000 && addr <= 0x07FF {
+	if addr <= 0x07FF {
 		target = "WRAM"
 		data = b.wram[addr]
 		return data, err
@@ -234,7 +233,7 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 		return data, err
 	}
 	// 0xC000～0xFFFF	0x4000	PRG-ROM
-	if addr >= 0xC000 && addr <= 0xFFFF {
+	if addr >= 0xC000 {
 		target = "PRG-ROM"
 		r := *b.programROM
 		if len(r) <= 0x4000 {
@@ -271,7 +270,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 	}
 
 	// 0x0000～0x07FF	0x0800	WRAM
-	if addr >= 0x0000 && addr <= 0x07FF {
+	if addr <= 0x07FF {
 		target = "WRAM"
 		b.wram[addr] = data
 		return nil
@@ -354,7 +353,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 
 	// 0x8000～0xBFFF	0x4000	PRG-ROM
 	// 0xC000～0xFFFF	0x4000	PRG-ROM
-	if addr >= 0x8000 && addr <= 0xFFFF {
+	if addr >= 0x8000 {
 		return xerrors.Errorf("cannot write PRG-ROM; addr: %#v", addr)
 	}
 
@@ -395,7 +394,7 @@ func (b *Bus) ReadByPPU(addr domain.Address) (data byte, err error) {
 	}
 
 	// 0x0000～0x0FFF	0x1000	パターンテーブル0
-	if addrTmp >= 0x0000 && addrTmp <= 0x0FFF {
+	if addrTmp <= 0x0FFF {
 		data = (*b.charactorROM)[addrTmp]
 		target = "PatternTable0"
 		return
@@ -518,7 +517,7 @@ func (b *Bus) WriteByPPU(addr domain.Address, data byte) (err error) {
 	}
 
 	// 0x0000～0x0FFF	0x1000	パターンテーブル0
-	if addrTmp >= 0x0000 && addrTmp <= 0x0FFF {
+	if addrTmp <= 0x0FFF {
 		err = xerrors.Errorf("PatternTable0(CHR-ROM) is read only; addr: %#v", addr)
 		target = "PatternTable0"
 		return
@@ -739,7 +738,7 @@ func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
 	}
 
 	// 0x0000～0x07FF	0x0800	WRAM
-	if addr >= 0x0000 && addr <= 0x07FF {
+	if addr <= 0x07FF {
 		target = "WRAM"
 		data = b.wram[addr]
 		return data, err
@@ -876,7 +875,7 @@ func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
 		return data, err
 	}
 	// 0xC000～0xFFFF	0x4000	PRG-ROM
-	if addr >= 0xC000 && addr <= 0xFFFF {
+	if addr >= 0xC000 {
 		target = "PRG-ROM"
 		r := *b.programROM
 		if len(r) <= 0x4000 {

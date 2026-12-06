@@ -44,7 +44,7 @@ func (e *Recorder) makeOperandString() string {
 	var operand string
 	switch e.AddressingMode {
 	case Accumulator:
-		operand = fmt.Sprintf("A")
+		operand = "A"
 	case Immediate:
 		if e.Data != nil {
 			operand = fmt.Sprintf("#$%02X", *e.Data)
@@ -55,7 +55,7 @@ func (e *Recorder) makeOperandString() string {
 			a0 = fmt.Sprintf("$%04X", e.Address[0])
 		}
 		if e.Data == nil {
-			operand = fmt.Sprintf("%s", a0)
+			operand = a0
 		} else {
 			operand = fmt.Sprintf("%s = %02X", a0, *e.Data)
 		}
@@ -66,7 +66,7 @@ func (e *Recorder) makeOperandString() string {
 		}
 
 		if e.Data == nil {
-			operand = fmt.Sprintf("%s", a0)
+			operand = a0
 		} else {
 			operand = fmt.Sprintf("%s = %02X", a0, *e.Data)
 		}

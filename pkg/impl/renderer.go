@@ -47,9 +47,13 @@ func (m *Renderer) update(screen *ebiten.Image) error {
 		return nil
 	}
 
-	screen.DrawImage(m.imageBuf, nil)
+	if err := screen.DrawImage(m.imageBuf, nil); err != nil {
+		return xerrors.Errorf(": %w", err)
+	}
 	if m.enableDebugPrint {
-		ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", m.fps))
+		if err := ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", m.fps)); err != nil {
+			return xerrors.Errorf(": %w", err)
+		}
 	}
 
 	return nil
@@ -63,7 +67,9 @@ func (m *Renderer) Run() error {
 // Render ...
 func (m *Renderer) Render(s *domain.Screen) error {
 	p := toPixels(s)
-	m.imageBuf.ReplacePixels(p)
+	if err := m.imageBuf.ReplacePixels(p); err != nil {
+		return xerrors.Errorf(": %w", err)
+	}
 
 	m.fps = 1 / time.Since(m.lastRenderedTime).Seconds()
 	m.lastRenderedTime = time.Now()
@@ -189,9 +195,8 @@ func toPixels(s *domain.Screen) []byte {
 					pixels[idx+1] = g
 					pixels[idx+2] = b
 					pixels[idx+3] = a
-				} else {
-					// 背景が透明の場合だけ書き込む
 				}
+				// TODO: 背景は透明の場合だけ書き込む（未実装。いまは上で常に書き込んでいる）
 			}
 		}
 	}
