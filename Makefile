@@ -4,7 +4,8 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v
 MOCKGEN       := go run github.com/golang/mock/mockgen@v1.4.0
 
 # エミュレータ本体（ebiten に依存しないパッケージ）。cgo なし・画面なしでテストできる
-CORE_PKGS := ./pkg/domain/... ./pkg/impl/... ./pkg/log/... ./pkg/mock_domain/... ./test/...
+# ebiten を使ってよい pkg/frontend と cmd 以外のすべて（新しいパッケージは自動で含まれる）
+CORE_PKGS = $(shell go list ./... | grep -v -e '^nes-go/cmd/' -e '^nes-go/pkg/frontend')
 
 .PHONY: all check fmt check-fmt vet lint mock check-mock check-tidy test test-core
 
@@ -45,8 +46,9 @@ check-tidy:
 	@git diff --exit-code -- go.mod go.sum || \
 	(echo "go.mod / go.sum が整理されていません。go mod tidy の結果をコミットしてください"; exit 1)
 
-# すべてのパッケージ（pkg/frontend と cmd のビルドに ebiten の cgo が要る）
-test:
+# エミュレータ本体を cgo なしでテストしてから、すべてのパッケージをテストする
+# （pkg/frontend と cmd のビルドに ebiten の cgo が要る）
+test: test-core
 	go test ./...
 
 # エミュレータ本体だけ。GL / X11 の開発ライブラリが無くても動く

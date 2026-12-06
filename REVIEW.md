@@ -23,7 +23,7 @@ coding-rule-reviewer エージェントが見る。根拠は docs/development/co
 - CPU 命令：命令を足したとき、4か所（pkg/domain/consts.go の `Mnemonic` と `OpcodeProps`、pkg/impl/instruction/ の命令ファイル、instruction.go の `Factory.Make`）がそろっているか。`Execute` で `recorder` の `Mnemonic`・`Documented`・`AddressingMode`・`Data` を設定しているか。サイクル数の追加分（ページをまたぐとき・分岐するとき）を `Execute` で足しているか
 - PPU：修正を使われていない pkg/impl/ppu.go ではなく ppu2.go に入れているか
 - 置き場所：pkg/domain に実装の詳細を入れていないか。pkg/impl/component に impl の外で使うものを入れていないか。新しいパッケージの依存の向きが architecture.md と .golangci.yml の depguard にそろっているか
-- 命名：エクスポートする識別子に `// 名前 ...` のコメントがあるか。アドレスを `domain.Address` で扱っているか。`pkg/impl` のコンストラクタが domain の interface を返しているか
+- 命名：エクスポートする識別子に `// 名前 ...` のコメントがあるか。アドレスを `domain.Address` で扱っているか。`pkg/impl`・`pkg/frontend` のコンストラクタが domain の interface を返しているか
 
 ## テストの観点
 

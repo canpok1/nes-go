@@ -37,8 +37,8 @@ make lint        # golangci-lint（設定は .golangci.yml）
 make mock        # pkg/domain の interface からモックを作り直す
 make check-mock  # モックを作り直して差分が出たら失敗
 make check-tidy  # go mod tidy で差分が出たら失敗
-make test        # go test ./...
-make test-core   # エミュレータ本体だけを cgo なしでテスト（GL / X11 が無くても動く）
+make test        # make test-core のあと go test ./...
+make test-core   # エミュレータ本体（pkg/frontend と cmd 以外）だけを cgo なしでテスト（GL / X11 が無くても動く）
 
 # 特定のテストだけ
 go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
@@ -69,7 +69,7 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
-| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make test-core` → `make test` |
+| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make test`（`make test-core` を含む） |
 | `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
 | `release.yml` | macos-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
 

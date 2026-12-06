@@ -34,7 +34,7 @@ import 文から読み取れる依存は次のとおり。
 cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/component ──→ pkg/domain ──→ pkg/log
    │             └──────────────────────────────→ pkg/impl/component
    └────→ pkg/frontend ──→ ebiten
-                └────────────────────────────────────────────────────→ pkg/domain
+                └────────────────────────────────────────────────────→ pkg/domain, pkg/log
 ```
 
 - `pkg/domain` は標準ライブラリ・`golang.org/x/xerrors`・`pkg/log` だけに依存している。ebiten にも `pkg/impl` にも依存しない

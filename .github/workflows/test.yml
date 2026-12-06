@@ -44,10 +44,7 @@ jobs:
       - name: Check go mod tidy
         run: make check-tidy
 
-      # エミュレータ本体が ebiten（cgo・GL）に依存していないことを、cgo なしでテストして確かめる
-      - name: Test core without cgo
-        run: make test-core
-
+      # まずエミュレータ本体を cgo なしでテストし（ebiten に依存していないことの確認）、次に全体をテストする。
       # test/it は nestest の実行ログと全行照合する
       - name: Test
         run: make test
