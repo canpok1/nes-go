@@ -268,9 +268,10 @@ type menuTarget interface {
 // A で決め、B で戻る。ゲーム画面の項目を指で触って離すと選び、上下にずらすとカーソルを動かす。
 // 決めるのを指を離したときにするのは、ブラウザがファイルを選ぶ画面を出せるのが、指を離したあと（touchend）だけだから
 type touchMenu struct {
-	prev buttonSet
-	held map[domain.ButtonType]int // 十字キーを押し続けているフレーム数（繰り返すため）
-	drag map[int]*menuDrag
+	prev   buttonSet
+	ignore buttonSet                 // メニューを開く前から押していたボタン。離すまで押していないとみなす
+	held   map[domain.ButtonType]int // 十字キーを押し続けているフレーム数（繰り返すため）
+	drag   map[int]*menuDrag
 }
 
 // menuDrag ... ゲーム画面を触っている指
@@ -284,9 +285,12 @@ func newTouchMenu() *touchMenu {
 	return &touchMenu{held: map[domain.ButtonType]int{}, drag: map[int]*menuDrag{}}
 }
 
-// reset ... メニューを閉じたときに、押していた状態を忘れる。開き直したときに、前の指の操作を続きとみなさないため
-func (m *touchMenu) reset() {
+// reset ... メニューを閉じているあいだ、毎フレーム呼ぶ。pressed はいま押しているボタン。
+// メニューを開いたとき、ゲームで押し続けていたボタン（B でダッシュしながらメニューを開くなど）を
+// 押した・離したとみなさないよう、離すまで無視する。前の指の操作も続きとみなさない
+func (m *touchMenu) reset(pressed buttonSet) {
 	m.prev = 0
+	m.ignore = pressed
 	clear(m.held)
 	clear(m.drag)
 }
@@ -303,8 +307,10 @@ var menuKeys = []struct {
 }
 
 func (m *touchMenu) update(f touchFrame, t menuTarget) {
+	m.ignore &= f.buttons
+	pressed := f.buttons &^ m.ignore
 	for _, k := range menuKeys {
-		if !f.buttons.has(k.button) {
+		if !pressed.has(k.button) {
 			m.held[k.button] = 0
 			continue
 		}
@@ -313,13 +319,13 @@ func (m *touchMenu) update(f touchFrame, t menuTarget) {
 			t.Press(k.key)
 		}
 	}
-	if m.prev.has(domain.ButtonTypeA) && !f.buttons.has(domain.ButtonTypeA) {
+	if m.prev.has(domain.ButtonTypeA) && !pressed.has(domain.ButtonTypeA) {
 		t.Press(launcher.KeyEnter)
 	}
-	if !m.prev.has(domain.ButtonTypeB) && f.buttons.has(domain.ButtonTypeB) {
+	if !m.prev.has(domain.ButtonTypeB) && pressed.has(domain.ButtonTypeB) {
 		t.Press(launcher.KeyBack)
 	}
-	m.prev = f.buttons
+	m.prev = pressed
 
 	for _, p := range f.gamePressed {
 		m.drag[p.id] = &menuDrag{startY: p.y}
@@ -345,9 +351,31 @@ func (m *touchMenu) update(f touchFrame, t menuTarget) {
 		d, ok := m.drag[p.id]
 		delete(m.drag, p.id)
 		if ok && !d.moved {
-			t.Click(menuRow(int(p.y)))
+			// 触り始めたときに合わせた行を選ぶ（離すまでに指が少しずれて隣の行に入っても、見えていた行を選ぶ）
+			t.Click(menuRow(int(d.startY)))
 		}
 	}
+}
+
+// touchGate ... 画面のコントローラーのボタンをゲームに渡すかを決める。メニューを開いているあいだは渡さず、
+// 閉じたあとも指をすべて離すまで渡さない（B でメニューを閉じたときに、B を押したままゲームに戻らないよう）
+type touchGate struct {
+	blocked bool
+}
+
+// pass ... ゲームに渡すボタン。active は触っている指があるか
+func (g *touchGate) pass(s buttonSet, menuVisible, active bool) buttonSet {
+	if menuVisible {
+		g.blocked = true
+		return 0
+	}
+	if g.blocked && !active {
+		g.blocked = false
+	}
+	if g.blocked {
+		return 0
+	}
+	return s
 }
 
 // touchPad ... キーボードのパッドに、画面のコントローラーで押しているボタンを足す（domain.Pad の実装）。

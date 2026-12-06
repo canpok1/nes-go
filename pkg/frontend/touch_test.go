@@ -4,6 +4,7 @@ import (
 	"nes-go/pkg/domain"
 	"nes-go/pkg/launcher"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -133,6 +134,11 @@ func TestTouchControllerUpdate(t *testing.T) {
 			want:   touchFrame{gamePressed: []touchPoint{{1, appX, appY}}},
 		},
 		{
+			name:   "when two fingers on game are released, report both",
+			frames: [][]touchPoint{{{1, gameX, gameY}, {2, gameX, gameY}}, {}},
+			want:   touchFrame{gameReleased: []touchPoint{{1, appX, appY}, {2, appX, appY}}},
+		},
+		{
 			name:   "when finger on game is released, report last position",
 			frames: [][]touchPoint{{{1, gameX, gameY}}, {}},
 			want:   touchFrame{gameReleased: []touchPoint{{1, appX, appY}}},
@@ -146,6 +152,7 @@ func TestTouchControllerUpdate(t *testing.T) {
 			for _, f := range tt.frames {
 				got = c.update(f)
 			}
+			slices.SortFunc(got.gameReleased, func(x, y touchPoint) int { return x.id - y.id })
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong frame\ngot : %#v\nwant: %#v", got, tt.want)
 			}
@@ -183,9 +190,11 @@ func TestTouchMenuUpdate(t *testing.T) {
 		held[i] = touchFrame{buttons: up}
 	}
 	tests := []struct {
-		name   string
-		frames []touchFrame
-		want   []string
+		name    string
+		frames  []touchFrame
+		resetAt int       // 0 でなければ、この番号のフレームの代わりに reset する
+		before  buttonSet // メニューを開く前（reset したとき）に押していたボタン
+		want    []string
 	}{
 		{name: "when dpad down is pressed, move cursor down once", frames: []touchFrame{{buttons: buttons(domain.ButtonTypeDown)}, {buttons: buttons(domain.ButtonTypeDown)}}, want: []string{"down"}},
 		{name: "when dpad right is pressed, go to next page", frames: []touchFrame{{buttons: buttons(domain.ButtonTypeRight)}}, want: []string{"pagedown"}},
@@ -208,12 +217,38 @@ func TestTouchMenuUpdate(t *testing.T) {
 			frames: []touchFrame{{gamePressed: []touchPoint{{1, 100, row1}}}, {gameMoved: []touchPoint{{1, 100, row1 + lineHeight}}}},
 			want:   []string{"point1", "up"},
 		},
+		{
+			name:    "when menu is reset while finger is on item, do not choose it on release",
+			frames:  []touchFrame{{gamePressed: []touchPoint{{1, 100, row1}}}, {}, {gameReleased: []touchPoint{{1, 100, row1}}}},
+			resetAt: 1,
+			want:    []string{"point1"},
+		},
+		{name: "when B was held before menu opened, do not go back", frames: []touchFrame{{buttons: b}, {buttons: b}}, before: b, want: nil},
+		{name: "when A was held before menu opened, do not choose on release", frames: []touchFrame{{buttons: a}, {}}, before: a, want: nil},
+		{name: "when B held before menu opened is pressed again, go back", frames: []touchFrame{{buttons: b}, {}, {buttons: b}}, before: b, want: []string{"back"}},
+		{name: "when dpad right was held before menu opened, do not page", frames: []touchFrame{{buttons: buttons(domain.ButtonTypeRight)}}, before: buttons(domain.ButtonTypeRight), want: nil},
+		{
+			name:   "when finger drifts into next row before release, choose row first touched",
+			frames: []touchFrame{{gamePressed: []touchPoint{{1, 100, row1 + lineHeight - 6}}}, {gameReleased: []touchPoint{{1, 100, row1 + lineHeight + 4}}}},
+			want:   []string{"point1", "click1"},
+		},
+		{
+			name:    "when menu is reset while A is held, do not choose on release",
+			frames:  []touchFrame{{buttons: a}, {buttons: a}, {}},
+			resetAt: 1,
+			want:    nil,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newTouchMenu()
+			m.reset(tt.before)
 			r := &menuRecorder{}
-			for _, f := range tt.frames {
+			for i, f := range tt.frames {
+				if tt.resetAt > 0 && i == tt.resetAt {
+					m.reset(0)
+					continue
+				}
 				m.update(f, r)
 			}
 			if !reflect.DeepEqual(r.calls, tt.want) {
@@ -240,28 +275,110 @@ func (p *fixedPad) IsPressed(b domain.ButtonType) bool {
 
 func TestTouchPad(t *testing.T) {
 	tests := []struct {
-		name    string
-		touched buttonSet
-		button  domain.ButtonType
-		want    bool
+		name      string
+		touched   buttonSet
+		skipLoad  bool
+		button    domain.ButtonType
+		want      bool
+		wantLoads int
 	}{
-		{name: "when key is pressed, report it", touched: 0, button: domain.ButtonTypeStart, want: true},
-		{name: "when screen button is touched, report it", touched: buttons(domain.ButtonTypeA), button: domain.ButtonTypeA, want: true},
-		{name: "when neither is pressed, report not pressed", touched: buttons(domain.ButtonTypeA), button: domain.ButtonTypeB, want: false},
+		{name: "when key is pressed, report it", touched: 0, button: domain.ButtonTypeStart, want: true, wantLoads: 1},
+		{name: "when screen button is touched, report it", touched: buttons(domain.ButtonTypeA), button: domain.ButtonTypeA, want: true, wantLoads: 1},
+		{name: "when neither is pressed, report not pressed", touched: buttons(domain.ButtonTypeA), button: domain.ButtonTypeB, want: false, wantLoads: 1},
+		{name: "when screen button is touched but not loaded yet, report not pressed", touched: buttons(domain.ButtonTypeA), skipLoad: true, button: domain.ButtonTypeA, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			keys := &fixedPad{pressed: domain.ButtonTypeStart}
 			p := &touchPad{keys: keys}
 			p.set(tt.touched)
-			if err := p.Load(); err != nil {
-				t.Fatalf("failed to load: %v", err)
+			if !tt.skipLoad {
+				if err := p.Load(); err != nil {
+					t.Fatalf("failed to load: %v", err)
+				}
 			}
 			if got := p.IsPressed(tt.button); got != tt.want {
 				t.Errorf("wrong pressed\ngot : %#v\nwant: %#v", got, tt.want)
 			}
-			if keys.loads != 1 {
-				t.Errorf("wrong key loads\ngot : %#v\nwant: %#v", keys.loads, 1)
+			if keys.loads != tt.wantLoads {
+				t.Errorf("wrong key loads\ngot : %#v\nwant: %#v", keys.loads, tt.wantLoads)
+			}
+		})
+	}
+}
+
+func TestTouchGatePass(t *testing.T) {
+	a := buttons(domain.ButtonTypeA)
+	type step struct {
+		menuVisible bool
+		active      bool
+	}
+	tests := []struct {
+		name  string
+		steps []step // 最後のステップで a を押している
+		want  buttonSet
+	}{
+		{name: "when menu was never opened, pass buttons", steps: []step{{false, true}}, want: a},
+		{name: "when menu is visible, pass nothing", steps: []step{{true, true}}, want: 0},
+		{name: "when menu was closed and finger is still on screen, pass nothing", steps: []step{{true, true}, {false, true}}, want: 0},
+		{name: "when menu was closed and all fingers were released once, pass buttons", steps: []step{{true, true}, {false, false}, {false, true}}, want: a},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var g touchGate
+			var got buttonSet
+			for _, s := range tt.steps {
+				got = g.pass(a, s.menuVisible, s.active)
+			}
+			if got != tt.want {
+				t.Errorf("wrong buttons\ngot : %#v\nwant: %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAppLayout(t *testing.T) {
+	tests := []struct {
+		name            string
+		touchMode       bool
+		outsideW        int
+		outsideH        int
+		wantW, wantH    int
+		wantLayoutWidth float64
+	}{
+		{name: "when touch mode is off, keep app size", touchMode: false, outsideW: 844, outsideH: 390, wantW: appWidth, wantH: appHeight, wantLayoutWidth: appWidth},
+		{name: "when touch mode is on, widen to screen aspect", touchMode: true, outsideW: 844, outsideH: 390, wantW: 1039, wantH: appHeight, wantLayoutWidth: 1039},
+		{name: "when outside size is zero, keep app size", touchMode: true, outsideW: 0, outsideH: 0, wantW: appWidth, wantH: appHeight, wantLayoutWidth: appWidth},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &App{touchMode: tt.touchMode, touch: newTouchController()}
+			w, h := a.Layout(tt.outsideW, tt.outsideH)
+			if w != tt.wantW || h != tt.wantH {
+				t.Errorf("wrong size\ngot : %#v, %#v\nwant: %#v, %#v", w, h, tt.wantW, tt.wantH)
+			}
+			if a.touch.layout.width != tt.wantLayoutWidth {
+				t.Errorf("wrong layout width\ngot : %#v\nwant: %#v", a.touch.layout.width, tt.wantLayoutWidth)
+			}
+		})
+	}
+}
+
+func TestMenuHelp(t *testing.T) {
+	tests := []struct {
+		name    string
+		running bool
+		touch   bool
+		want    string
+	}{
+		{name: "when touch mode, explain touch controls", running: true, touch: true, want: "十字キー: 選ぶ  A/タップ: 決める  B: 戻る"},
+		{name: "when keyboard and game is running, explain returning to game", running: true, touch: false, want: "↑↓: 選ぶ  Enter/クリック: 決める  Esc: 戻る・ゲームに戻る"},
+		{name: "when keyboard and no game, explain keys", running: false, touch: false, want: "↑↓: 選ぶ  Enter/クリック: 決める  Esc: 戻る"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := menuHelp(tt.running, tt.touch); got != tt.want {
+				t.Errorf("wrong help\ngot : %#v\nwant: %#v", got, tt.want)
 			}
 		})
 	}

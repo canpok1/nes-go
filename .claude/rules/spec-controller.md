@@ -1,6 +1,7 @@
 ---
 paths:
   - "pkg/frontend/pad*.go"
+  - "pkg/frontend/touch*.go"
   - "pkg/domain/pad*.go"
   - "pkg/headless/script*.go"
   - "pkg/headless/playback*.go"

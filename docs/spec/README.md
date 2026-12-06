@@ -13,7 +13,7 @@ nes-go を実装・レビューするときに参照する、NES（NTSC 版フ�
 | [apu.md](./apu.md) | APU：レジスタ `$4000`〜`$4017`、フレームカウンタ、長さカウンタ、矩形波・エンベロープ・スイープ・三角波・ノイズ・DMC・ミキサー | `pkg/impl/apu.go`、`pkg/impl/component/apu*.go`、`pkg/impl/bus.go`（`$4000`〜`$4017` の入口） |
 | [memory-map.md](./memory-map.md) | CPU と PPU のアドレス空間、ミラー、割り込みベクタ、OAMDMA | `pkg/impl/bus.go` |
 | [cartridge.md](./cartridge.md) | iNES ファイル形式、マッパー0（NROM）、ネームテーブルのミラーリング | `pkg/domain/rom.go` |
-| [controller.md](./controller.md) | 標準コントローラ（`$4016` / `$4017`） | `pkg/frontend/pad.go`、`pkg/domain/pad.go`、`pkg/headless/script.go`、`pkg/impl/bus.go` |
+| [controller.md](./controller.md) | 標準コントローラ（`$4016` / `$4017`） | `pkg/frontend/pad.go`、`pkg/frontend/touch.go`、`pkg/domain/pad.go`、`pkg/headless/script.go`、`pkg/impl/bus.go` |
 
 `pkg/impl/bus.go` はアドレスごとに複数の要約にまたがる。bus.go を開いたときは memory-map.md を読むよう指示され、そこから触るアドレスに応じた要約へ案内する（`.claude/rules/spec-memory-map.md`）。
 

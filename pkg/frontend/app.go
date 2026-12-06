@@ -61,7 +61,7 @@ type App struct {
 	touchPad     *touchPad
 	touchIDs     []ebiten.TouchID
 	touchButtons buttonSet     // 画面のコントローラーで押しているボタン（押した見た目を描くため）
-	touchBlocked bool          // メニューを閉じたあと、指をすべて離すまでゲームにボタンを渡さない（B で閉じたときに B が残らないよう）
+	touchGate    touchGate     // 画面のコントローラーのボタンをゲームに渡すか
 	center       *ebiten.Image // タッチ操作のときに、ゲーム画面とメニューを描いてから拡大縮小して置く画面
 }
 
@@ -157,11 +157,16 @@ func (a *App) Update() error {
 // updateTouch ... 指の位置を画面のコントローラーとメニューの操作に直す
 func (a *App) updateTouch(l *launcher.Launcher) {
 	a.touchIDs = ebiten.AppendTouchIDs(a.touchIDs[:0])
-	if len(a.touchIDs) > 0 {
-		a.touchMode = true
-	}
 	if !a.touchMode {
+		if len(a.touchIDs) > 0 {
+			// このフレームの位置はタッチ操作の配置になる前のものなので、次のフレーム（Layout を配置に合わせたあと）から受け取る
+			a.touchMode = true
+		}
 		return
+	}
+	if a.touch.layout.portrait {
+		// 縦向きでは横にするよう案内を重ねているので、隠れたボタンを押せないようにする
+		a.touchIDs = a.touchIDs[:0]
 	}
 	points := make([]touchPoint, 0, len(a.touchIDs))
 	for _, id := range a.touchIDs {
@@ -174,19 +179,12 @@ func (a *App) updateTouch(l *launcher.Launcher) {
 	if f.menuPressed {
 		l.Press(launcher.KeyBack)
 	}
-	var pad buttonSet
 	if l.MenuVisible() {
 		a.touchMenu.update(f, l)
-		a.touchBlocked = true
 	} else {
-		a.touchMenu.reset()
-		if a.touchBlocked && !a.touch.active() {
-			a.touchBlocked = false
-		}
-		if !a.touchBlocked {
-			pad = f.buttons
-		}
+		a.touchMenu.reset(f.buttons)
 	}
+	pad := a.touchGate.pass(f.buttons, l.MenuVisible(), a.touch.active())
 	if a.touchPad != nil {
 		a.touchPad.set(pad)
 	}
@@ -204,6 +202,11 @@ func (a *App) updateMenu(l *launcher.Launcher) {
 		l.Press(launcher.KeyPageDown)
 	case inpututil.IsKeyJustPressed(ebiten.KeyEnter), inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter):
 		l.Press(launcher.KeyEnter)
+	}
+
+	if a.touchMode {
+		// タッチ操作のときはメニューを縮めて中央に置いているので、マウスの位置は行と合わない。指（updateTouch）で操作する
+		return
 	}
 
 	// マウス：重ねた行にカーソルを合わせ、クリックで選ぶ。ホイールで上下に動かす
