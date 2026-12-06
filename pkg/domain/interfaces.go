@@ -26,6 +26,14 @@ type APU interface {
 	WriteRegister(Address, byte)
 	ReadStatus() byte
 	Run(cpuCycles int)
+	SetAudioSink(AudioSink)
+	FlushAudio()
+}
+
+// AudioSink ... APU が作った音のサンプル（モノラル、およそ -1.0〜1.0）を受け取る
+type AudioSink interface {
+	SampleRate() int
+	Write(samples []float32)
 }
 
 // Bus ...

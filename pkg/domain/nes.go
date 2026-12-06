@@ -16,6 +16,9 @@ type NES struct {
 	Renderer Renderer
 	Recorder *Recorder
 
+	// AudioSink ... 音の出力先。nil なら APU は音のサンプルを作らない
+	AudioSink AudioSink
+
 	ppuDelayCycle  int
 	cpuBeforeCycle int
 }
@@ -33,6 +36,9 @@ func (n *NES) Setup(p string) error {
 	n.CPU.SetBus(n.Bus)
 	n.PPU.SetBus(n.Bus)
 	n.APU.SetBus(n.Bus)
+	if n.AudioSink != nil {
+		n.APU.SetAudioSink(n.AudioSink)
+	}
 
 	n.CPU.SetRecorder(n.Recorder)
 	n.PPU.SetRecorder(n.Recorder)

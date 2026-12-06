@@ -14,14 +14,25 @@ const (
 	apuLengthChannels
 )
 
-// APU ... 2A03 の音源。いまはフレームカウンタ・長さカウンタ・$4015 / $4017 だけを持ち、音は出さない
+// cpuClockHz ... NTSC の CPU のクロック（21.477272 MHz ÷ 12）
+const cpuClockHz = 236250000.0 / 11 / 12
+
+// apuSamplesPerWrite ... AudioSink へまとめて渡すサンプル数（48 kHz で約 10 ms）
+const apuSamplesPerWrite = 512
+
+// APU ... 2A03 の音源。いまは矩形波 2 つ・フレームカウンタ・長さカウンタ・$4015 / $4017 を持つ
 type APU struct {
 	bus domain.Bus
 
 	frameCounter   *component.APUFrameCounter
 	lengthCounters [apuLengthChannels]*component.APULengthCounter
+	pulse1         *component.APUPulse
+	pulse2         *component.APUPulse
 
-	cycles    uint64 // 電源投入から進めた CPU サイクル数（$4017 の書き込みの遅れの判定に使う）
+	sink    domain.AudioSink
+	sampler *component.APUSampler // sink が無いときは nil（サンプルを作らない）
+
+	cycles    uint64 // 電源投入から進めた CPU サイクル数（$4017 の書き込みの遅れの判定と、APU サイクルの区切りに使う）
 	irqActive bool   // CPU へ出している IRQ の状態
 }
 
@@ -33,6 +44,8 @@ func NewAPU() domain.APU {
 	for i := range a.lengthCounters {
 		a.lengthCounters[i] = component.NewAPULengthCounter()
 	}
+	a.pulse1 = component.NewAPUPulse(true, a.lengthCounters[apuChannelPulse1])
+	a.pulse2 = component.NewAPUPulse(false, a.lengthCounters[apuChannelPulse2])
 	return a
 }
 
@@ -44,17 +57,34 @@ func (a *APU) SetBus(b domain.Bus) {
 	}
 }
 
+// SetAudioSink ... 音のサンプルの渡し先を設定する。nil ならサンプルを作らない
+func (a *APU) SetAudioSink(s domain.AudioSink) {
+	a.sink = s
+	a.sampler = nil
+	if s != nil {
+		a.sampler = component.NewAPUSampler(cpuClockHz, s.SampleRate())
+	}
+}
+
 // WriteRegister ... $4000〜$4013・$4015・$4017 の書き込み
 func (a *APU) WriteRegister(addr domain.Address, data byte) {
 	switch addr {
 	case 0x4000:
-		a.lengthCounters[apuChannelPulse1].SetHalt((data & 0x20) == 0x20)
+		a.pulse1.WriteControl(data)
+	case 0x4001:
+		a.pulse1.WriteSweep(data)
+	case 0x4002:
+		a.pulse1.WriteTimerLow(data)
 	case 0x4003:
-		a.lengthCounters[apuChannelPulse1].Load(data >> 3)
+		a.pulse1.WriteTimerHigh(data)
 	case 0x4004:
-		a.lengthCounters[apuChannelPulse2].SetHalt((data & 0x20) == 0x20)
+		a.pulse2.WriteControl(data)
+	case 0x4005:
+		a.pulse2.WriteSweep(data)
+	case 0x4006:
+		a.pulse2.WriteTimerLow(data)
 	case 0x4007:
-		a.lengthCounters[apuChannelPulse2].Load(data >> 3)
+		a.pulse2.WriteTimerHigh(data)
 	case 0x4008:
 		a.lengthCounters[apuChannelTriangle].SetHalt((data & 0x80) == 0x80)
 	case 0x400B:
@@ -98,14 +128,39 @@ func (a *APU) ReadStatus() byte {
 func (a *APU) Run(cpuCycles int) {
 	for i := 0; i < cpuCycles; i++ {
 		clock := a.frameCounter.Step()
+		if clock.Quarter {
+			a.pulse1.ClockQuarterFrame()
+			a.pulse2.ClockQuarterFrame()
+		}
 		if clock.Half {
 			for _, l := range a.lengthCounters {
 				l.Clock()
 			}
+			a.pulse1.ClockHalfFrame()
+			a.pulse2.ClockHalfFrame()
+		}
+		// 矩形波のタイマーは APU サイクル（CPU 2 サイクル）ごとに進む
+		if a.cycles%2 == 1 {
+			a.pulse1.ClockTimer()
+			a.pulse2.ClockTimer()
+		}
+		if a.sampler != nil {
+			a.sampler.Add(component.MixAPU(a.pulse1.Output(), a.pulse2.Output(), 0, 0, 0))
 		}
 		a.cycles++
 	}
 	a.updateIRQ()
+
+	if a.sampler != nil && a.sampler.Len() >= apuSamplesPerWrite {
+		a.sink.Write(a.sampler.Take())
+	}
+}
+
+// FlushAudio ... 溜まっているサンプル（apuSamplesPerWrite に満たない端数）を AudioSink へ渡す。エミュレーションを止めるときに呼ぶ
+func (a *APU) FlushAudio() {
+	if a.sampler != nil && a.sampler.Len() > 0 {
+		a.sink.Write(a.sampler.Take())
+	}
 }
 
 // updateIRQ ... フレーム割り込みフラグが変わったら CPU へ伝える（IRQ はレベルで受ける）

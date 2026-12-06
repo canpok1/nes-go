@@ -247,6 +247,18 @@ func (m *MockAPU) EXPECT() *MockAPUMockRecorder {
 	return m.recorder
 }
 
+// FlushAudio mocks base method.
+func (m *MockAPU) FlushAudio() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "FlushAudio")
+}
+
+// FlushAudio indicates an expected call of FlushAudio.
+func (mr *MockAPUMockRecorder) FlushAudio() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FlushAudio", reflect.TypeOf((*MockAPU)(nil).FlushAudio))
+}
+
 // ReadStatus mocks base method.
 func (m *MockAPU) ReadStatus() byte {
 	m.ctrl.T.Helper()
@@ -273,6 +285,18 @@ func (mr *MockAPUMockRecorder) Run(cpuCycles any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockAPU)(nil).Run), cpuCycles)
 }
 
+// SetAudioSink mocks base method.
+func (m *MockAPU) SetAudioSink(arg0 domain.AudioSink) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "SetAudioSink", arg0)
+}
+
+// SetAudioSink indicates an expected call of SetAudioSink.
+func (mr *MockAPUMockRecorder) SetAudioSink(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetAudioSink", reflect.TypeOf((*MockAPU)(nil).SetAudioSink), arg0)
+}
+
 // SetBus mocks base method.
 func (m *MockAPU) SetBus(arg0 domain.Bus) {
 	m.ctrl.T.Helper()
@@ -295,6 +319,56 @@ func (m *MockAPU) WriteRegister(arg0 domain.Address, arg1 byte) {
 func (mr *MockAPUMockRecorder) WriteRegister(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteRegister", reflect.TypeOf((*MockAPU)(nil).WriteRegister), arg0, arg1)
+}
+
+// MockAudioSink is a mock of AudioSink interface.
+type MockAudioSink struct {
+	ctrl     *gomock.Controller
+	recorder *MockAudioSinkMockRecorder
+	isgomock struct{}
+}
+
+// MockAudioSinkMockRecorder is the mock recorder for MockAudioSink.
+type MockAudioSinkMockRecorder struct {
+	mock *MockAudioSink
+}
+
+// NewMockAudioSink creates a new mock instance.
+func NewMockAudioSink(ctrl *gomock.Controller) *MockAudioSink {
+	mock := &MockAudioSink{ctrl: ctrl}
+	mock.recorder = &MockAudioSinkMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockAudioSink) EXPECT() *MockAudioSinkMockRecorder {
+	return m.recorder
+}
+
+// SampleRate mocks base method.
+func (m *MockAudioSink) SampleRate() int {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SampleRate")
+	ret0, _ := ret[0].(int)
+	return ret0
+}
+
+// SampleRate indicates an expected call of SampleRate.
+func (mr *MockAudioSinkMockRecorder) SampleRate() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SampleRate", reflect.TypeOf((*MockAudioSink)(nil).SampleRate))
+}
+
+// Write mocks base method.
+func (m *MockAudioSink) Write(samples []float32) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Write", samples)
+}
+
+// Write indicates an expected call of Write.
+func (mr *MockAudioSinkMockRecorder) Write(samples any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Write", reflect.TypeOf((*MockAudioSink)(nil).Write), samples)
 }
 
 // MockBus is a mock of Bus interface.

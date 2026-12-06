@@ -55,3 +55,55 @@ func TestNESRun1CycleRunsAPU(t *testing.T) {
 		})
 	}
 }
+
+func TestNESSetupAudioSink(t *testing.T) {
+	tests := []struct {
+		name     string
+		withSink bool
+	}{
+		{
+			// AudioSink があれば APU に渡す
+			name:     "when NES has audio sink, pass it to APU",
+			withSink: true,
+		},
+		{
+			// AudioSink が無ければ APU に渡さない（APU は音のサンプルを作らない）
+			name:     "when NES has no audio sink, not call SetAudioSink",
+			withSink: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mCPU := mock_domain.NewMockCPU(ctrl)
+			mPPU := mock_domain.NewMockPPU(ctrl)
+			mAPU := mock_domain.NewMockAPU(ctrl)
+			mBus := mock_domain.NewMockBus(ctrl)
+
+			mBus.EXPECT().Setup(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any())
+			mCPU.EXPECT().SetBus(mBus)
+			mCPU.EXPECT().SetRecorder(gomock.Any())
+			mPPU.EXPECT().SetBus(mBus)
+			mPPU.EXPECT().SetRecorder(gomock.Any())
+			mAPU.EXPECT().SetBus(mBus)
+
+			n := domain.NES{
+				Bus:      mBus,
+				CPU:      mCPU,
+				PPU:      mPPU,
+				APU:      mAPU,
+				Recorder: &domain.Recorder{},
+			}
+			if tt.withSink {
+				sink := mock_domain.NewMockAudioSink(ctrl)
+				n.AudioSink = sink
+				mAPU.EXPECT().SetAudioSink(sink)
+			}
+
+			if err := n.Setup(ROM_PATH); err != nil {
+				t.Fatalf("failed to setup\nerr: %v", err)
+			}
+		})
+	}
+}

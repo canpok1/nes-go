@@ -7,21 +7,21 @@
 ```
 cmd/nes-go/           本体。引数の ROM を読み、ebiten のウィンドウで動かす
 cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
-cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で保存する
+cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で保存する
 pkg/domain/           NES 全体のループ（NES 構造体）、interface 定義、iNES ヘッダの解析、VRAM、
                       定数表（オペコード表・パレット）、実行ログ（Recorder）
 pkg/impl/             domain の interface の実装
   bus.go              CPU / PPU から見たメモリマップ
   cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
-  apu.go              APU（フレームカウンタ・長さカウンタ・$4015 / $4017。音はまだ出ない）
+  apu.go              APU（矩形波・フレームカウンタ・長さカウンタ・$4015 / $4017、音のサンプルの生成）
   ppu2.go             PPU（ドット単位）
 pkg/impl/component/   CPU / PPU / APU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、
-                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ）
+                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・ミキサー・48 kHz への間引き）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
 pkg/frontend/         描画・入力。ebiten を使う（cmd だけが使う）
   renderer.go         ebiten による描画（domain.Renderer の実装）
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
-pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad。ebiten を使わない
+pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink。ebiten を使わない
                       （cmd/nes-headless とテストが使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
 pkg/mock_domain/      MockGen で生成した domain の interface のモック
@@ -64,11 +64,11 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 
 | パッケージ | 置くもの |
 |---|---|
-| `pkg/domain` | 複数の実装から使う型と定数（`Address`、`Mnemonic`、`AddressingMode`、`OpcodeProps`、`Screen`、`Palette` など）、interface（`CPU`・`PPU`・`APU`・`Bus`・`Renderer`・`Pad`）、ハードウェアに依存しないロジック（iNES ヘッダ解析、座標変換） |
+| `pkg/domain` | 複数の実装から使う型と定数（`Address`、`Mnemonic`、`AddressingMode`、`OpcodeProps`、`Screen`、`Palette` など）、interface（`CPU`・`PPU`・`APU`・`Bus`・`Renderer`・`Pad`・`AudioSink`）、ハードウェアに依存しないロジック（iNES ヘッダ解析、座標変換） |
 | `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2`・`NewAPU` のように **domain の interface 型を返す** |
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`）。コンストラクタは domain の interface 型を返す |
-| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
+| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
@@ -80,6 +80,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
 7. APU も `Run1Cycle` で前の命令のサイクル数だけ進む（`APU.Run`）。`$4000`〜`$4013`・`$4015`・`$4017` の書き込みと `$4015` の読み出しは Bus が APU へ渡す。フレーム割り込みは APU → `Bus.SendIRQ` → `CPU.ReceiveIRQ` で伝わり、CPU は IRQ 線が立っていて I = 0 なら命令の終わりで割り込む（レベルで受ける）
+8. `NES.AudioSink` があれば、APU は CPU サイクルごとのミキサーの出力をそのサンプルレートに間引き、512 サンプルずつ `AudioSink.Write` に渡す（端数は `APU.FlushAudio` で渡す）。`pkg/headless` の `WAVSink` は溜めて WAV に書き出す（`cmd/nes-headless -wav`）。`AudioSink` が無ければサンプルを作らない
 
 ## 実行ログ（Recorder）
 
