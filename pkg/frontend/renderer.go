@@ -3,11 +3,11 @@ package frontend
 import (
 	"fmt"
 	"nes-go/pkg/domain"
-	"nes-go/pkg/log"
+	"sync"
 	"time"
 
-	"github.com/hajimehoshi/ebiten"
-	"github.com/hajimehoshi/ebiten/ebitenutil"
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 )
 
 // Renderer ...
@@ -18,6 +18,9 @@ type Renderer struct {
 	title    string
 	imageBuf *ebiten.Image
 
+	// mu は、エミュレータの goroutine（Render）と ebiten のゲームループ（Draw）の間で受け渡す値を守る
+	mu               sync.Mutex
+	pixels           []byte // Render が作った最新のフレーム。Draw で imageBuf に書き込むまで保持する
 	lastRenderedTime time.Time
 	fps              float64
 
@@ -26,53 +29,60 @@ type Renderer struct {
 
 // NewRenderer ...
 func NewRenderer(scale float64, title string, enableDebugPrint bool) (domain.Renderer, error) {
-	imageBuf, err := ebiten.NewImage(domain.ResolutionWidth, domain.ResolutionHeight, ebiten.FilterDefault)
-	if err != nil {
-		return nil, fmt.Errorf("failed to NewMonitor; err: %w", err)
-	}
-
 	return &Renderer{
 		width:            domain.ResolutionWidth,
 		height:           domain.ResolutionHeight,
 		scale:            scale,
 		title:            title,
-		imageBuf:         imageBuf,
+		imageBuf:         ebiten.NewImage(domain.ResolutionWidth, domain.ResolutionHeight),
 		enableDebugPrint: enableDebugPrint,
 	}, nil
 }
 
-// update ...
-func (m *Renderer) update(screen *ebiten.Image) error {
-	if ebiten.IsDrawingSkipped() {
-		return nil
-	}
-
-	// 描画の失敗ではエミュレーションを止めない（以前はエラーを捨てていた。いまはログに残す）
-	if err := screen.DrawImage(m.imageBuf, nil); err != nil {
-		log.Warn("failed to draw screen; err: %+v", err)
-	}
-	if m.enableDebugPrint {
-		if err := ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", m.fps)); err != nil {
-			log.Warn("failed to print debug info; err: %+v", err)
-		}
-	}
-
+// Update ... ebiten.Game の実装。エミュレータは別の goroutine で進むので、ここでは何もしない
+func (m *Renderer) Update() error {
 	return nil
+}
+
+// Draw ... ebiten.Game の実装。Render が受け取った最新のフレームを画面に描く
+func (m *Renderer) Draw(screen *ebiten.Image) {
+	m.mu.Lock()
+	pixels := m.pixels
+	m.pixels = nil
+	fps := m.fps
+	m.mu.Unlock()
+
+	if pixels != nil {
+		m.imageBuf.WritePixels(pixels)
+	}
+	screen.DrawImage(m.imageBuf, nil)
+	if m.enableDebugPrint {
+		ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
+	}
+}
+
+// Layout ... ebiten.Game の実装。論理的な画面の大きさは NES の解像度で固定し、ウィンドウに合わせて拡大する
+func (m *Renderer) Layout(outsideWidth, outsideHeight int) (int, int) {
+	return m.width, m.height
 }
 
 // Run ...
 func (m *Renderer) Run() error {
-	return ebiten.Run(m.update, m.height, m.width, m.scale, m.title)
+	ebiten.SetWindowSize(int(float64(m.width)*m.scale), int(float64(m.height)*m.scale))
+	ebiten.SetWindowTitle(m.title)
+	if err := ebiten.RunGame(m); err != nil {
+		return fmt.Errorf("failed to run game: %w", err)
+	}
+	return nil
 }
 
 // Render ...
 func (m *Renderer) Render(s *domain.Screen) error {
 	p := toPixels(s)
-	// 描画の失敗ではエミュレーションを止めない（以前はエラーを捨てていた。いまはログに残す）
-	if err := m.imageBuf.ReplacePixels(p); err != nil {
-		log.Warn("failed to replace pixels; err: %+v", err)
-	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pixels = p
 	m.fps = 1 / time.Since(m.lastRenderedTime).Seconds()
 	m.lastRenderedTime = time.Now()
 

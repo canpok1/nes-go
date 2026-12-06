@@ -8,7 +8,7 @@ import (
 	"nes-go/pkg/log"
 	"os"
 
-	"github.com/hajimehoshi/ebiten"
+	"github.com/hajimehoshi/ebiten/v2"
 )
 
 const (
@@ -88,10 +88,10 @@ func makePad1() domain.Pad {
 		domain.ButtonTypeB:      ebiten.KeyB,
 		domain.ButtonTypeSelect: ebiten.KeyShift,
 		domain.ButtonTypeStart:  ebiten.KeySpace,
-		domain.ButtonTypeUp:     ebiten.KeyUp,
-		domain.ButtonTypeDown:   ebiten.KeyDown,
-		domain.ButtonTypeLeft:   ebiten.KeyLeft,
-		domain.ButtonTypeRight:  ebiten.KeyRight,
+		domain.ButtonTypeUp:     ebiten.KeyArrowUp,
+		domain.ButtonTypeDown:   ebiten.KeyArrowDown,
+		domain.ButtonTypeLeft:   ebiten.KeyArrowLeft,
+		domain.ButtonTypeRight:  ebiten.KeyArrowRight,
 	})
 }
 
