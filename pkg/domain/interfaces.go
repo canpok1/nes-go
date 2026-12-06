@@ -7,6 +7,7 @@ type CPU interface {
 	Run() (int, error)
 	String() string
 	ReceiveNMI(active bool)
+	ReceiveIRQ(active bool)
 }
 
 // PPU ...
@@ -19,15 +20,24 @@ type PPU interface {
 	String() string
 }
 
+// APU ...
+type APU interface {
+	SetBus(Bus)
+	WriteRegister(Address, byte)
+	ReadStatus() byte
+	Run(cpuCycles int)
+}
+
 // Bus ...
 type Bus interface {
-	Setup(*ROM, PPU, CPU, *VRAM, Pad, Pad)
+	Setup(*ROM, PPU, CPU, APU, *VRAM, Pad, Pad)
 	ReadByCPU(Address) (byte, error)
 	WriteByCPU(Address, byte) error
 	ReadByPPU(Address) (byte, error)
 	WriteByPPU(Address, byte) error
 	ReadByRecorder(Address) (byte, error)
 	SendNMI(active bool)
+	SendIRQ(active bool)
 	TakeStallCycles() int
 }
 

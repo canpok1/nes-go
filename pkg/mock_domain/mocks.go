@@ -40,6 +40,18 @@ func (m *MockCPU) EXPECT() *MockCPUMockRecorder {
 	return m.recorder
 }
 
+// ReceiveIRQ mocks base method.
+func (m *MockCPU) ReceiveIRQ(active bool) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "ReceiveIRQ", active)
+}
+
+// ReceiveIRQ indicates an expected call of ReceiveIRQ.
+func (mr *MockCPUMockRecorder) ReceiveIRQ(active any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReceiveIRQ", reflect.TypeOf((*MockCPU)(nil).ReceiveIRQ), active)
+}
+
 // ReceiveNMI mocks base method.
 func (m *MockCPU) ReceiveNMI(active bool) {
 	m.ctrl.T.Helper()
@@ -211,6 +223,80 @@ func (mr *MockPPUMockRecorder) WriteRegisters(arg0, arg1 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteRegisters", reflect.TypeOf((*MockPPU)(nil).WriteRegisters), arg0, arg1)
 }
 
+// MockAPU is a mock of APU interface.
+type MockAPU struct {
+	ctrl     *gomock.Controller
+	recorder *MockAPUMockRecorder
+	isgomock struct{}
+}
+
+// MockAPUMockRecorder is the mock recorder for MockAPU.
+type MockAPUMockRecorder struct {
+	mock *MockAPU
+}
+
+// NewMockAPU creates a new mock instance.
+func NewMockAPU(ctrl *gomock.Controller) *MockAPU {
+	mock := &MockAPU{ctrl: ctrl}
+	mock.recorder = &MockAPUMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockAPU) EXPECT() *MockAPUMockRecorder {
+	return m.recorder
+}
+
+// ReadStatus mocks base method.
+func (m *MockAPU) ReadStatus() byte {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadStatus")
+	ret0, _ := ret[0].(byte)
+	return ret0
+}
+
+// ReadStatus indicates an expected call of ReadStatus.
+func (mr *MockAPUMockRecorder) ReadStatus() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadStatus", reflect.TypeOf((*MockAPU)(nil).ReadStatus))
+}
+
+// Run mocks base method.
+func (m *MockAPU) Run(cpuCycles int) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Run", cpuCycles)
+}
+
+// Run indicates an expected call of Run.
+func (mr *MockAPUMockRecorder) Run(cpuCycles any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Run", reflect.TypeOf((*MockAPU)(nil).Run), cpuCycles)
+}
+
+// SetBus mocks base method.
+func (m *MockAPU) SetBus(arg0 domain.Bus) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "SetBus", arg0)
+}
+
+// SetBus indicates an expected call of SetBus.
+func (mr *MockAPUMockRecorder) SetBus(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetBus", reflect.TypeOf((*MockAPU)(nil).SetBus), arg0)
+}
+
+// WriteRegister mocks base method.
+func (m *MockAPU) WriteRegister(arg0 domain.Address, arg1 byte) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "WriteRegister", arg0, arg1)
+}
+
+// WriteRegister indicates an expected call of WriteRegister.
+func (mr *MockAPUMockRecorder) WriteRegister(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteRegister", reflect.TypeOf((*MockAPU)(nil).WriteRegister), arg0, arg1)
+}
+
 // MockBus is a mock of Bus interface.
 type MockBus struct {
 	ctrl     *gomock.Controller
@@ -280,6 +366,18 @@ func (mr *MockBusMockRecorder) ReadByRecorder(arg0 any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadByRecorder", reflect.TypeOf((*MockBus)(nil).ReadByRecorder), arg0)
 }
 
+// SendIRQ mocks base method.
+func (m *MockBus) SendIRQ(active bool) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "SendIRQ", active)
+}
+
+// SendIRQ indicates an expected call of SendIRQ.
+func (mr *MockBusMockRecorder) SendIRQ(active any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SendIRQ", reflect.TypeOf((*MockBus)(nil).SendIRQ), active)
+}
+
 // SendNMI mocks base method.
 func (m *MockBus) SendNMI(active bool) {
 	m.ctrl.T.Helper()
@@ -293,15 +391,15 @@ func (mr *MockBusMockRecorder) SendNMI(active any) *gomock.Call {
 }
 
 // Setup mocks base method.
-func (m *MockBus) Setup(arg0 *domain.ROM, arg1 domain.PPU, arg2 domain.CPU, arg3 *domain.VRAM, arg4, arg5 domain.Pad) {
+func (m *MockBus) Setup(arg0 *domain.ROM, arg1 domain.PPU, arg2 domain.CPU, arg3 domain.APU, arg4 *domain.VRAM, arg5, arg6 domain.Pad) {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "Setup", arg0, arg1, arg2, arg3, arg4, arg5)
+	m.ctrl.Call(m, "Setup", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 }
 
 // Setup indicates an expected call of Setup.
-func (mr *MockBusMockRecorder) Setup(arg0, arg1, arg2, arg3, arg4, arg5 any) *gomock.Call {
+func (mr *MockBusMockRecorder) Setup(arg0, arg1, arg2, arg3, arg4, arg5, arg6 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Setup", reflect.TypeOf((*MockBus)(nil).Setup), arg0, arg1, arg2, arg3, arg4, arg5)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Setup", reflect.TypeOf((*MockBus)(nil).Setup), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 }
 
 // TakeStallCycles mocks base method.

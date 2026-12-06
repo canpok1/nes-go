@@ -36,6 +36,7 @@ type CPU struct {
 	bus         domain.Bus
 	shouldReset bool
 	shouldNMI   bool
+	irqActive   bool // IRQ 線の状態（レベルで受けるので、線が立っているあいだ I = 0 なら割り込む）
 
 	beforeNMIActive bool
 
@@ -125,7 +126,13 @@ func (c *CPU) Run() (int, error) {
 		return 7, nil
 	}
 
-	// IRQ を出す部品（APU・IRQ を持つマッパー）は無いので、IRQ は起きない
+	if c.irqActive && !c.registers.P.InterruptDisable {
+		if err := c.interruptIRQ(); err != nil {
+			return 0, fmt.Errorf(": %w", err)
+		}
+		// 割り込みの受け付けは 7 サイクル
+		return 7, nil
+	}
 
 	// PC（プログラムカウンタ）からオペコードをフェッチ（PCをインクリメント）
 	oc, err := c.fetchOpcode()
@@ -203,6 +210,27 @@ func (c *CPU) InterruptNMI() error {
 	log.Trace("begin[Interrupt NMI] ...")
 	defer log.Trace("end[Interrupt NMI]")
 
+	if err := c.interrupt(0xFFFA); err != nil {
+		return fmt.Errorf(": %w", err)
+	}
+
+	c.shouldNMI = false
+	return nil
+}
+
+// interruptIRQ ... IRQ を受け付ける。IRQ 線は割り込みの原因が下ろすまで立ったままなので、ここでは下ろさない
+func (c *CPU) interruptIRQ() error {
+	log.Trace("begin[Interrupt IRQ] ...")
+	defer log.Trace("end[Interrupt IRQ]")
+
+	if err := c.interrupt(0xFFFE); err != nil {
+		return fmt.Errorf(": %w", err)
+	}
+	return nil
+}
+
+// interrupt ... NMI・IRQ の共通の手順。PC と P（B = 0、bit 5 = 1）を積み、I を 1 にして、ベクタから PC を読む
+func (c *CPU) interrupt(vector domain.Address) error {
 	c.registers.P.BreakMode = false
 	if err := c.pushStack(byte((c.registers.PC & 0xFF00) >> 8)); err != nil {
 		return fmt.Errorf(": %w", err)
@@ -210,24 +238,23 @@ func (c *CPU) InterruptNMI() error {
 	if err := c.pushStack(byte(c.registers.PC & 0x00FF)); err != nil {
 		return fmt.Errorf(": %w", err)
 	}
-	// NMI では P を B = 0、bit 5 = 1 で積む
+	// NMI・IRQ では P を B = 0、bit 5 = 1 で積む
 	if err := c.pushStack((c.registers.P.ToByte() &^ 0x10) | 0x20); err != nil {
 		return fmt.Errorf(": %w", err)
 	}
 
 	c.registers.P.InterruptDisable = true
 
-	l, err := c.bus.ReadByCPU(0xFFFA)
+	l, err := c.bus.ReadByCPU(vector)
 	if err != nil {
 		return fmt.Errorf(": %w", err)
 	}
-	h, err := c.bus.ReadByCPU(0xFFFB)
+	h, err := c.bus.ReadByCPU(vector + 1)
 	if err != nil {
 		return fmt.Errorf(": %w", err)
 	}
 	c.registers.PC = (uint16(h) << 8) + uint16(l)
 
-	c.shouldNMI = false
 	return nil
 }
 
@@ -267,6 +294,11 @@ func (c *CPU) ReceiveNMI(active bool) {
 		c.shouldNMI = true
 	}
 	c.beforeNMIActive = active
+}
+
+// ReceiveIRQ ... IRQ 線の状態を受け取る（レベルで受ける）
+func (c *CPU) ReceiveIRQ(active bool) {
+	c.irqActive = active
 }
 
 // pushStack ...

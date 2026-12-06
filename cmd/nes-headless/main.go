@@ -109,6 +109,7 @@ func run() error {
 		Bus:      bus,
 		CPU:      impl.NewCPU(nil),
 		PPU:      impl.NewPPU2(),
+		APU:      impl.NewAPU(),
 		Pad1:     headless.NewScriptPad(script),
 		Pad2:     headless.NewScriptPad(nil),
 		Renderer: renderer,

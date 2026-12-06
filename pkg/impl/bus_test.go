@@ -33,7 +33,7 @@ func newTestBus(prgSize int, ppu domain.PPU, cpu domain.CPU, pad1, pad2 domain.P
 	vram := domain.NewVRAM()
 
 	b := NewBus().(*Bus)
-	b.Setup(rom, ppu, cpu, vram, pad1, pad2)
+	b.Setup(rom, ppu, cpu, NewAPU(), vram, pad1, pad2)
 	return b, vram
 }
 
@@ -184,10 +184,11 @@ func TestBusReadByCPUFromMemory(t *testing.T) {
 			want:    0xFF,
 		},
 		{
-			name:    "when read 0x4015 (APU status), return initial value 0xFF",
+			// 0x4015 は APU のステータス。電源投入時はどのチャンネルも鳴っておらず、フレーム割り込みフラグも立っていない
+			name:    "when read 0x4015 (APU status), return APU status 0x00",
 			prgSize: 0x4000,
 			addr:    0x4015,
-			want:    0xFF,
+			want:    0x00,
 		},
 		{
 			name:    "when read 0x4020 (EX ROM), return 0x00",
@@ -927,7 +928,7 @@ func TestBusSetupCHRRAMAndMirroring(t *testing.T) {
 				Chrrom: &chr,
 			}
 			b := NewBus().(*Bus)
-			b.Setup(rom, nil, nil, domain.NewVRAM(), nil, nil)
+			b.Setup(rom, nil, nil, nil, domain.NewVRAM(), nil, nil)
 
 			if b.chrWritable != tt.wantWritable || len(*b.charactorROM) != 0x2000 {
 				t.Errorf("wrong CHR\ngot : writable=%v size=%#x\nwant: writable=%v size=0x2000", b.chrWritable, len(*b.charactorROM), tt.wantWritable)

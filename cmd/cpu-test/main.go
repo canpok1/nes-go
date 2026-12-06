@@ -43,6 +43,7 @@ func main() {
 		Bus:      bus,
 		CPU:      cpu,
 		PPU:      ppu,
+		APU:      impl.NewAPU(),
 		Pad1:     makePad1(),
 		Pad2:     makePad2(),
 		Renderer: renderer,

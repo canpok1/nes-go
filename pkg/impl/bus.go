@@ -15,6 +15,7 @@ type Bus struct {
 
 	ppu  domain.PPU
 	cpu  domain.CPU
+	apu  domain.APU
 	pad1 domain.Pad
 	pad2 domain.Pad
 
@@ -53,7 +54,7 @@ func NewBus() domain.Bus {
 }
 
 // Setup ...
-func (b *Bus) Setup(rom *domain.ROM, ppu domain.PPU, cpu domain.CPU, vram *domain.VRAM, pad1 domain.Pad, pad2 domain.Pad) {
+func (b *Bus) Setup(rom *domain.ROM, ppu domain.PPU, cpu domain.CPU, apu domain.APU, vram *domain.VRAM, pad1 domain.Pad, pad2 domain.Pad) {
 	b.programROM = rom.Prgrom
 	b.charactorROM = rom.Chrrom
 	if len(*b.charactorROM) == 0 {
@@ -67,6 +68,7 @@ func (b *Bus) Setup(rom *domain.ROM, ppu domain.PPU, cpu domain.CPU, vram *domai
 	}
 	b.ppu = ppu
 	b.cpu = cpu
+	b.apu = apu
 	b.vram = vram
 	b.pad1 = pad1
 	b.pad2 = pad2
@@ -99,6 +101,11 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 		return data, nil
 	}
 
+	// 0x4015 APU のステータス（読むとフレーム割り込みフラグが下りる）
+	if addr == 0x4015 {
+		return b.apu.ReadStatus(), nil
+	}
+
 	// 0x4016 PAD1
 	if addr == 0x4016 {
 		return b.readPad(b.pad1, &b.pad1ReadCount, true), nil
@@ -111,7 +118,7 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 	return b.readMemory(addr)
 }
 
-// readMemory ... PPU レジスタ・パッド以外の CPU のアドレス空間を読む（読んでも状態が変わらない領域）
+// readMemory ... PPU レジスタ・APU のステータス・パッド以外の CPU のアドレス空間を読む（読んでも状態が変わらない領域）
 func (b *Bus) readMemory(addr domain.Address) (byte, error) {
 	// 0x0000～0x1FFF	WRAM（0x0800 バイトのミラー）
 	if addr <= 0x1FFF {
@@ -212,6 +219,10 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 	// 0x4000～0x401F	0x0020	APU I/O（0x4017 は APU のフレームカウンタ）
 	if addr >= 0x4000 && addr <= 0x401F {
 		b.io[addr-0x4000] = data
+		// 0x4000～0x4013・0x4015・0x4017 は APU のレジスタ。0x4018～0x401F は APU のテスト用で、ふだんは使われない
+		if addr <= 0x4013 || addr == 0x4015 || addr == 0x4017 {
+			b.apu.WriteRegister(addr, data)
+		}
 		return nil
 	}
 
@@ -354,7 +365,13 @@ func (b *Bus) SendNMI(active bool) {
 	b.cpu.ReceiveNMI(active)
 }
 
-// ReadByRecorder ... 実行ログ用の読み出し。読んでも状態が変わらない（PPU レジスタは 0、パッドは次に返す値）
+// SendIRQ ... IRQ 線の状態を CPU へ伝える。いまは APU だけが IRQ を出す
+func (b *Bus) SendIRQ(active bool) {
+	b.cpu.ReceiveIRQ(active)
+}
+
+// ReadByRecorder ... 実行ログ用の読み出し。読んでも状態が変わらない（PPU レジスタは 0、パッドは次に返す値）。
+// APU のレジスタ（0x4015 を含む）は、nestest.log に合わせて最後に書いた値（初期値は 0x4004〜0x4007・0x4015 が 0xFF）を返す
 func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
 	if err := b.validate(); err != nil {
 		return 0, err
