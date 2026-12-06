@@ -482,10 +482,10 @@ func TestPPU2RenderPixel(t *testing.T) {
 
 func TestPPU2FrameTiming(t *testing.T) {
 	tests := []struct {
-		name      string
-		mask      byte
-		frames    int // 進めるフレーム数（奇数フレームの短縮を含めて数える）
-		wantDots  int
+		name     string
+		mask     byte
+		frames   int // 進めるフレーム数（奇数フレームの短縮を含めて数える）
+		wantDots int
 	}{
 		{
 			// 描画が無効なら 1 フレームは 341 × 262 ドット
