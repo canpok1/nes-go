@@ -1,7 +1,7 @@
 package domain
 
 import (
-	"io/ioutil"
+	"io"
 	"os"
 	"reflect"
 	"testing"
@@ -217,7 +217,7 @@ func openROM(p string) ([]byte, error) {
 	}
 	defer f.Close()
 
-	b, err := ioutil.ReadAll(f)
+	b, err := io.ReadAll(f)
 	if err != nil {
 		return nil, xerrors.Errorf("failed to open rom\nromPath: %#v\nerr: %w", p, err)
 	}

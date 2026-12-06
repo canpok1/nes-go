@@ -106,9 +106,5 @@ formatters:
       simplify: false
 
 issues:
-  # 導入時点（PR #3 のマージ後）の master に既にある違反は報告しない。
-  # それ以降に追加・変更した行の違反だけを報告する。既存の違反を直したらこの行を消す
-  # （既存の違反の一覧は docs/development/roadmap.md）
-  new-from-rev: ff3c22ffad2b097b66835a82d4a308753a2d671d
   max-issues-per-linter: 0
   max-same-issues: 0

@@ -1,7 +1,7 @@
 package domain
 
 import (
-	"io/ioutil"
+	"io"
 	"nes-go/pkg/log"
 	"os"
 
@@ -45,9 +45,10 @@ func readFile(p string) ([]byte, error) {
 	if err != nil {
 		return nil, xerrors.Errorf("failed to open rom\nromPath: %#v\nerr: %w", p, err)
 	}
-	defer f.Close()
+	// 読み取りだけなので、Close のエラーは結果に影響しない
+	defer func() { _ = f.Close() }()
 
-	b, err := ioutil.ReadAll(f)
+	b, err := io.ReadAll(f)
 	if err != nil {
 		return nil, xerrors.Errorf("failed to open rom\nromPath: %#v\nerr: %w", p, err)
 	}

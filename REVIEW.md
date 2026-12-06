@@ -11,7 +11,7 @@ nes-go（Go で書いた NES エミュレータ）の変更をレビューする
 ## 報告しないもの
 
 - CI と `make check` が検出するもの：フォーマット（gofmt）、go vet、golangci-lint の指摘（import の向きを決める depguard、`fmt.Errorf`・標準の `log` などを禁じる forbidigo、staticcheck など）、モックの作り直し忘れ、`go.mod` / `go.sum` の整理
-- 変更していない行にある既存の違反。導入前からある違反の一覧は docs/development/roadmap.md の「ツールで見つかっている既存の違反」にある
+- 変更していない行にある既存の違反
 - 生成されたファイル：pkg/mock_domain/ 配下
 - テスト用 ROM（test/roms/ 配下のバイナリと nestest.log）
 

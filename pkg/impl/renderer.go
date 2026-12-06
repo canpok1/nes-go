@@ -3,6 +3,7 @@ package impl
 import (
 	"fmt"
 	"nes-go/pkg/domain"
+	"nes-go/pkg/log"
 	"time"
 
 	"github.com/hajimehoshi/ebiten"
@@ -47,9 +48,14 @@ func (m *Renderer) update(screen *ebiten.Image) error {
 		return nil
 	}
 
-	screen.DrawImage(m.imageBuf, nil)
+	// 描画の失敗ではエミュレーションを止めない（以前はエラーを捨てていた。いまはログに残す）
+	if err := screen.DrawImage(m.imageBuf, nil); err != nil {
+		log.Warn("failed to draw screen; err: %+v", err)
+	}
 	if m.enableDebugPrint {
-		ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", m.fps))
+		if err := ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", m.fps)); err != nil {
+			log.Warn("failed to print debug info; err: %+v", err)
+		}
 	}
 
 	return nil
@@ -63,7 +69,10 @@ func (m *Renderer) Run() error {
 // Render ...
 func (m *Renderer) Render(s *domain.Screen) error {
 	p := toPixels(s)
-	m.imageBuf.ReplacePixels(p)
+	// 描画の失敗ではエミュレーションを止めない（以前はエラーを捨てていた。いまはログに残す）
+	if err := m.imageBuf.ReplacePixels(p); err != nil {
+		log.Warn("failed to replace pixels; err: %+v", err)
+	}
 
 	m.fps = 1 / time.Since(m.lastRenderedTime).Seconds()
 	m.lastRenderedTime = time.Now()
@@ -189,9 +198,8 @@ func toPixels(s *domain.Screen) []byte {
 					pixels[idx+1] = g
 					pixels[idx+2] = b
 					pixels[idx+3] = a
-				} else {
-					// 背景が透明の場合だけ書き込む
 				}
+				// TODO: 背面のスプライトは、背景が透明の場合だけ書き込む（未実装。いまは上で常に書き込んでいる）
 			}
 		}
 	}

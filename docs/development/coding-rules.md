@@ -6,7 +6,7 @@
 
 - `gofmt` に従う（CI で `make check-fmt` を実行。`-s` の簡略化はかけない）
 - `go vet ./...` を通す（CI で実行）
-- golangci-lint を通す（CI で `make lint`。設定は `.golangci.yml`）。有効な linter と既存の違反の扱いは [contributing.md](./contributing.md#開発ルールを強制するツール)
+- golangci-lint を通す（CI で `make lint`。設定は `.golangci.yml`）。有効な linter は [contributing.md](./contributing.md#開発ルールを強制するツール)
 - Claude Code で `.go` を編集すると、フックで自動的に gofmt がかかる
 
 ## エラー処理

@@ -69,7 +69,7 @@ func TestCPU(t *testing.T) {
 		return
 	}
 
-	var line int = 0
+	var line int
 	for scanner.Scan() {
 		wantFull := scanner.Text()
 		line++

@@ -89,7 +89,7 @@ func (n *NES) Run() error {
 		}()
 		for {
 			if err := n.Run1Cycle(); err != nil {
-				log.Warn("error occured")
+				log.Warn("error occurred")
 				log.Warn("%s", n.Recorder.String())
 				log.Warn("%+v", err)
 				panic(err)
