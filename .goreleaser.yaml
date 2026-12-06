@@ -1,0 +1,55 @@
+# GoReleaser の設定
+# 現行の ebiten v1 は macOS で cgo（OpenGL/Cocoa）を使うため、macOS ランナー上でビルドする。
+# Linux からのクロスビルドはできない。
+# また ebiten v1.10.2 は Apple Silicon 登場前の版で、arm64 向けは objc.h の BOOL 型と衝突してビルドできない。
+# そのため amd64 のみ作り、Apple Silicon では Rosetta 2 で動かす。
+# ebiten v2 へ移行すれば macOS 向けも cgo 不要になり、arm64 対応と Linux からのクロスビルドができる。
+version: 2
+
+project_name: nes-go
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: nes-go
+    main: ./cmd/nes-go
+    binary: nes-go
+    env:
+      - CGO_ENABLED=1
+    goos:
+      - darwin
+    goarch:
+      - amd64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+
+archives:
+  - id: nes-go
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_macos_x86_64"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}"
+
+changelog:
+  sort: asc
+
+release:
+  footer: |
+    ## macOS での実行
+    署名していないため、初回は Gatekeeper にブロックされます。展開後に次を実行してください。
+
+    ```
+    xattr -d com.apple.quarantine ./nes-go
+    ./nes-go <ROMファイルのパス>
+    ```
