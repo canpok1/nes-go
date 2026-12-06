@@ -19,7 +19,6 @@ type ppuBusAccess struct {
 }
 
 // fakePPUBus は PPU2 のテスト用の手書きのフェイク。
-// pkg/mock_domain の MockBus は古く（ReadByRecorder が無い）domain.Bus を満たさないため使わない。
 // PPU メモリへのアクセスを記録し、読み出しには readData を返す。
 // テストで使わないメソッドは埋め込んだ nil の domain.Bus に委ねる（呼ばれると panic する）。
 type fakePPUBus struct {

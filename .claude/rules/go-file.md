@@ -22,6 +22,6 @@ paths:
 - `make check`（gofmt・vet・golangci-lint・モック差分・go mod tidy 差分）
 - `make test`
 
-golangci-lint の depguard（レイヤー間の依存）や forbidigo（`fmt.Errorf`・標準の `log` など）の指摘は、`.golangci.yml` を緩めて黙らせず、コードを直す。ルールそのものを変えたいときは、ユーザーに確認したうえで docs/development/ と `.golangci.yml` をそろえて変える。
+golangci-lint の depguard（レイヤー間の依存、`golang.org/x/xerrors`・`github.com/golang/mock` の禁止）や forbidigo（`fmt.Print*`・標準の `log`）の指摘は、`.golangci.yml` を緩めて黙らせず、コードを直す。ルールそのものを変えたいときは、ユーザーに確認したうえで docs/development/ と `.golangci.yml` をそろえて変える。
 
 `pkg/domain/interfaces.go` または `pkg/domain/pad.go` の interface を変えたら `make mock` でモックを作り直す。
