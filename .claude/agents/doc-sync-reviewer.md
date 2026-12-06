@@ -1,6 +1,6 @@
 ---
 name: doc-sync-reviewer
-description: 変更に合わせて docs/development/・.claude/CLAUDE.md・REVIEW.md・README.md が更新されているか（ルール・構成・コマンド・既知の課題の食い違い）をレビューするエージェント。 自己レビュー（docs/development/review.md）で /code-review と同時に呼ぶ。指摘のみを行い、修正はしない。
+description: 変更に合わせて docs/development/・docs/spec/README.md・.claude/rules/・.claude/CLAUDE.md・REVIEW.md・README.md が更新されているか（ルール・構成・コマンド・既知の課題の食い違い）をレビューするエージェント。 自己レビュー（docs/development/review.md）で /code-review と同時に呼ぶ。指摘のみを行い、修正はしない。
 tools: Read, Glob, Grep, Bash
 model: sonnet
 ---
@@ -15,12 +15,13 @@ model: sonnet
 2. 次を読む
    - `REVIEW.md`（リポジトリのルート）の「重要度」「報告しないもの」「ドキュメントの観点」「指摘の書き方」
    - `docs/development/` 配下のすべて、`.claude/CLAUDE.md`、`README.md`
-3. 差分で変わったもの（パッケージ構成、依存の向き、コマンド・Makefile・CI、ルール、既知の課題の修正）を挙げ、それぞれについてドキュメントの記述が今のコードと食い違っていないかを確かめる。ドキュメント同士の食い違い（リンク切れを含む）も確かめる
+   - `docs/spec/README.md` と `.claude/rules/spec-*.md`（コードのファイルと仕様要約の対応）
+3. 差分で変わったもの（パッケージ構成、依存の向き、コマンド・Makefile・CI、ルール、既知の課題の修正）を挙げ、それぞれについてドキュメントの記述が今のコードと食い違っていないかを確かめる。ドキュメント同士の食い違い（リンク切れを含む）も確かめる。コードのファイルを足した・移したときは、`.claude/rules/spec-*.md` の `paths` が新しい置き場所に一致するかも確かめる
 
 ## 指摘しないもの
 
 - `REVIEW.md` の「報告しないもの」に挙げたもの（CI と `make check` で検出できるもの、変更していない行の既存の違反、生成ファイルなど）
-- コードの書き方（`coding-rule-reviewer`）、テスト（`test-reviewer`）、バグや NES の仕様の誤り（`/code-review`）
+- コードの書き方（`coding-rule-reviewer`）、テスト（`test-reviewer`）、バグ（`/code-review`）、NES の仕様の誤り（`nes-spec-reviewer`）
 
 ## 報告の形式
 

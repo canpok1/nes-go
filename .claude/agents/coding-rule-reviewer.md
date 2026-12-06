@@ -21,7 +21,7 @@ model: sonnet
 ## 指摘しないもの
 
 - `REVIEW.md` の「報告しないもの」に挙げたもの（CI と `make check` で検出できるもの、変更していない行の既存の違反、生成ファイルなど）
-- テストの有無や書き方（`test-reviewer`）、ドキュメントの更新漏れ（`doc-sync-reviewer`）、バグや NES の仕様の誤り（`/code-review`）
+- テストの有無や書き方（`test-reviewer`）、ドキュメントの更新漏れ（`doc-sync-reviewer`）、バグ（`/code-review`）、NES の仕様の誤り（`nes-spec-reviewer`）
 
 ## 報告の形式
 

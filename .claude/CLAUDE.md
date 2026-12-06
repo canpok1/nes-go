@@ -23,11 +23,13 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 | レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・NES の仕様） | [REVIEW.md](../REVIEW.md) |
 | 現在の方針・既知の課題 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
 | テスト用 ROM | [docs/ROMS.md](../docs/ROMS.md) |
+| NES の仕様の要約（CPU・PPU・APU・メモリマップ・iNES/マッパー0・コントローラ） | [docs/spec/README.md](../docs/spec/README.md) |
 
 ## 守ること
 
 - 市販ゲームの ROM（スーパーマリオなど）はリポジトリに入れない。テストやドキュメントにも中身を貼らない
 - nestest 照合テスト（`test/it/cpu_test.go`）が通らなくなる変更はしない。`domain.Recorder` の出力形式はこのテストの前提なので変えない
+- エミュレーションの振る舞いを実装・修正するときは、[docs/spec/](../docs/spec/README.md) の仕様要約に従う。対象のコードを開くと `.claude/rules/spec-*.md` が読むべき要約を示す。要約に無いことは NESdev Wiki で確かめ、記憶だけで実装しない
 - `.go` を変更したら、コミット前に `make check` と `make test` を通す（[contributing.md](../docs/development/contributing.md)）。レイヤー間の依存ルールや使ってはいけない関数は golangci-lint で検査している
 - master に直接コミットしない（フックで止まる）。作業ブランチを切って PR を出す
 - PR はドラフトで作り、自己レビューして指摘に対応し、PR作成者向けチェックリストをすべてチェックしてからドラフトを解除する（[review.md](../docs/development/review.md)）。チェックが残ったまま解除すると CI（pr-checklist）が失敗する
@@ -35,7 +37,7 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 ## レビュー
 
 - 変更をレビューするとき（`/code-review` を含む）は、[REVIEW.md](../REVIEW.md) の観点・重要度・報告しないものに従う
-- 「自己レビューして」と頼まれたら、`make check`・`make test` を実行したうえで、`/code-review` と `coding-rule-reviewer`・`test-reviewer`・`doc-sync-reviewer` の3つのエージェントを同時に動かし、指摘をまとめて報告する（[review.md](../docs/development/review.md#自己レビューの手順)）
+- 「自己レビューして」と頼まれたら、`make check`・`make test` を実行したうえで、`/code-review` と `nes-spec-reviewer`・`coding-rule-reviewer`・`test-reviewer`・`doc-sync-reviewer` の4つのエージェントを同時に動かし、指摘をまとめて報告する（[review.md](../docs/development/review.md#自己レビューの手順)）
 
 ## GitHub の Issue と PR
 
