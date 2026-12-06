@@ -41,15 +41,22 @@ doc-sync-reviewer エージェントが見る。
 - パッケージ構成・依存の向き・コマンド・Makefile・CI・ルールを変えたのに、docs/development/、.claude/CLAUDE.md、README.md、このファイルが古いままになっていないか
 - 既知の課題（docs/development/roadmap.md）を直したのに、roadmap.md に残っていないか
 - ドキュメント同士で食い違いやリンク切れがないか
+- コードのファイルを足した・移したのに、`.claude/rules/spec-*.md` の `paths` と docs/spec/README.md の表が古いままになっていないか
+- docs/spec/ を変えたとき、docs/spec/README.md の「書き方のルール」（節ごとに出典の URL がある、実装の現状を書かない）に沿っているか
 
 ## NES の仕様の観点
 
-`/code-review` がバグを探すときに見る。実機の振る舞いと合っているかを見る。仕様の根拠は NESdev Wiki（https://www.nesdev.org/wiki/）などで確かめ、指摘には根拠の URL を添える。
+`/code-review` がバグを探すときに見るほか、nes-spec-reviewer エージェントが見る。実機の振る舞いと合っているかを見る。
 
-- CPU：フラグ（N・V・Z・C）の更新、サイクル数（ページをまたぐとき・分岐が成立したときの追加）、6502 のバグの再現（`JMP ($xxFF)` のページ境界など）、スタックの扱い、割り込み（NMI・IRQ・BRK）
+**根拠はまず docs/spec/ の仕様要約にする。** 変更したコードが要約の記述と食い違っていないかを確かめ、指摘には要約の該当箇所（`docs/spec/<ファイル>.md` の節）と、要約の「出典」にある NESdev Wiki の URL を添える。要約に書いていないことは NESdev Wiki（https://www.nesdev.org/wiki/）で確かめる。要約そのものが誤っていると判断したときは、コードではなく要約の修正を指摘する。
+
+- CPU（docs/spec/cpu.md）：フラグ（N・V・Z・C）の更新、サイクル数（ページをまたぐとき・分岐が成立したときの追加）、6502 のバグの再現（`JMP ($xxFF)` のページ境界など）、スタックの扱い、割り込み（NMI はエッジ・IRQ はレベル、BRK と B フラグ）
 - CPU 命令の変更は、test/roms/cpu-test/nestest.log の該当する命令の行と照らし合わせる
-- メモリマップ：ミラーリングのアドレス計算、範囲外アクセス
-- PPU：レジスタ（`$2000`〜`$2007`）の読み書きの副作用、PPUADDR の 14 ビットマスク、内部レジスタ v / t / x / w の更新タイミング、スキャンライン・ドットのタイミング、NMI の発生条件
+- メモリマップ（docs/spec/memory-map.md）：ミラーリングのアドレス計算、範囲外アクセス、`$4016` / `$4017` の読み書きの行き先、OAMDMA
+- PPU（docs/spec/ppu.md）：レジスタ（`$2000`〜`$2007`）の読み書きの副作用、PPUADDR の 14 ビットマスク、PPUDATA の読み出しバッファ、内部レジスタ v / t / x / w の更新規則とタイミング、スキャンライン・ドットのタイミング、NMI の発生条件、スプライト0ヒットの条件、パレットのミラー
+- カートリッジ（docs/spec/cartridge.md）：iNES ヘッダの各ビット、トレーナー、NROM の PRG-ROM の配置、ネームテーブルのミラーリング（水平・垂直の向き）
+- コントローラ（docs/spec/controller.md）・APU（docs/spec/apu.md）：ストローブとボタンの順番、`$4015` の読み出しとフレーム IRQ
+- テストの期待値が docs/spec/ の記述と食い違っていないか（誤った期待値のテストは、誤った振る舞いを固定してしまう）
 - 既知の課題（docs/development/roadmap.md）：直したなら roadmap.md を更新したか、悪化させていないか
 
 ## 指摘の書き方

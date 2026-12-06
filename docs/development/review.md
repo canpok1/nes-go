@@ -29,16 +29,17 @@ PR はすべて、実装者が自分でレビューしてからレビュー待�
 
 ### 2. レビュー
 
-次の4つを **同時に** 動かす。観点はリポジトリのルートの [REVIEW.md](../../REVIEW.md) に書いてあり、それぞれが自分の担当の節だけを見る。
+次の5つを **同時に** 動かす。観点はリポジトリのルートの [REVIEW.md](../../REVIEW.md) に書いてあり、それぞれが自分の担当の節だけを見る。
 
 | レビュー | 担当する REVIEW.md の節 | 中身 |
 |---|---|---|
 | `/code-review`（Claude Code の組み込みコマンド） | NES の仕様の観点（とバグ全般） | 差分のバグを探す |
+| `nes-spec-reviewer` エージェント | NES の仕様の観点 | docs/spec/ の仕様要約（と出典の NESdev Wiki）との食い違い |
 | `coding-rule-reviewer` エージェント | コーディング規約の観点 | エラーの包み方、CPU 命令の4か所、recorder、PPU の修正先、置き場所 |
 | `test-reviewer` エージェント | テストの観点 | テストの有無、テーブル駆動・ケース名 |
-| `doc-sync-reviewer` エージェント | ドキュメントの観点 | docs・CLAUDE.md・REVIEW.md・README の更新漏れ |
+| `doc-sync-reviewer` エージェント | ドキュメントの観点 | docs・`.claude/rules/`・CLAUDE.md・REVIEW.md・README の更新漏れ |
 
-Claude Code に頼むときは「自己レビューして」と言えばよい（CLAUDE.md にこの手順を書いてある）。エージェントの定義は `.claude/agents/` にある。観点を1つの大きなレビューにまとめず分けているのは、観点が多いと見落としが出やすいため。
+Claude Code に頼むときは「自己レビューして」と言えばよい（CLAUDE.md にこの手順を書いてある）。エージェントの定義は `.claude/agents/` にある。観点を1つの大きなレビューにまとめず分けているのは、観点が多いと見落としが出やすいため。NES の仕様を `/code-review` と `nes-spec-reviewer` の両方が見るのは、`/code-review` が master にマージされた REVIEW.md しか読まず、作業ツリーの docs/spec/ を根拠にする保証が無いため。
 
 ### 3. 指摘への対応
 
