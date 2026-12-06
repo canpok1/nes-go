@@ -100,7 +100,7 @@ func TestVideoWriter(t *testing.T) {
 			wantContains: []string{
 				fmt.Sprintf("bytes=%v\n", 3*frameBytes),
 				"scale=768:720:flags=neighbor",
-				"-framerate 5369318/89342",
+				"-framerate 10738636/178683",
 				fmt.Sprintf("audio=%v\n", 44+100*2),
 				"-c:v copy -c:a aac",
 			},
@@ -171,7 +171,7 @@ func TestVideoWriterWriteFrameError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create video writer\nerr: %v", err)
 	}
-	defer func() { _ = v.Close() }()
+	defer func() { _ = v.Abort() }()
 
 	// ffmpeg が終わってパイプが閉じるまで書き続ける（パイプのバッファに入るぶんは成功する）
 	for i := 0; i < 100; i++ {
@@ -179,9 +179,80 @@ func TestVideoWriterWriteFrameError(t *testing.T) {
 			break
 		}
 	}
-	want := "failed to write frame to ffmpeg"
+	want := "fake early exit"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("wrong error\nwant contains: %v\ngot: %v", want, err)
+	}
+}
+
+func TestVideoWriterAbort(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	out := filepath.Join(t.TempDir(), "out.mp4")
+	if err := os.WriteFile(out, []byte("old"), 0o644); err != nil {
+		t.Fatalf("failed to write old output\nerr: %v", err)
+	}
+	v, err := headless.NewVideoWriterWithCommand(fakeCommand(t, "ok"), out, 1, 48000)
+	if err != nil {
+		t.Fatalf("failed to create video writer\nerr: %v", err)
+	}
+	if err := v.WriteFrame(newScreen()); err != nil {
+		t.Fatalf("failed to write frame\nerr: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{name: "when aborted, return nil", got: v.Abort(), want: nil},
+		{name: "when closed after abort, return nil", got: v.Close(), want: nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if test.got != test.want {
+				t.Errorf("wrong value\nwant: %v\ngot : %v", test.want, test.got)
+			}
+		})
+	}
+	if b, _ := os.ReadFile(out); string(b) != "old" {
+		t.Errorf("output must not be overwritten; got: %v", string(b))
+	}
+	if entries, _ := os.ReadDir(tmp); len(entries) != 0 {
+		t.Errorf("temp files are left; entries: %v", entries)
+	}
+}
+
+func TestVideoWriterWriteFrameSizeError(t *testing.T) {
+	tests := []struct {
+		name    string
+		screen  func() *domain.Screen
+		wantErr string
+	}{
+		{
+			name:    "when screen height is wrong, return error",
+			screen:  func() *domain.Screen { s := newScreen(); s.Images = s.Images[:10]; return s },
+			wantErr: "failed to write frame, screen height is wrong; height: 10",
+		},
+		{
+			name:    "when screen width is wrong, return error",
+			screen:  func() *domain.Screen { s := newScreen(); s.Images[5] = s.Images[5][:3]; return s },
+			wantErr: "failed to write frame, screen width is wrong; y: 5, width: 3",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("TMPDIR", t.TempDir())
+			v, err := headless.NewVideoWriterWithCommand(fakeCommand(t, "ok"), filepath.Join(t.TempDir(), "out.mp4"), 1, 48000)
+			if err != nil {
+				t.Fatalf("failed to create video writer\nerr: %v", err)
+			}
+			defer func() { _ = v.Abort() }()
+			err = v.WriteFrame(test.screen())
+			if err == nil || err.Error() != test.wantErr {
+				t.Errorf("wrong error\nwant: %v\ngot : %v", test.wantErr, err)
+			}
+		})
 	}
 }
 

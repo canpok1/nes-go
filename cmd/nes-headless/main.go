@@ -98,8 +98,8 @@ func run() error {
 			return fmt.Errorf("failed to create video writer: %w", err)
 		}
 		defer func() {
-			// 途中で失敗したときに ffmpeg と一時ファイルを片付ける（正常に終わったときは下で Close 済み）
-			_ = videoWriter.Close()
+			// 途中で失敗したときは、書きかけの動画で -video のパスを上書きせずに ffmpeg と一時ファイルを片付ける（正常に終わったときは下で Close 済みなので何もしない）
+			_ = videoWriter.Abort()
 		}()
 	}
 

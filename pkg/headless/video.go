@@ -10,10 +10,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 )
 
-// videoFrameRate ... NTSC のフレームレート（CPU 1789773 Hz ÷ 1フレーム 29780.5 サイクル ≒ 60.0988 fps）を ffmpeg の分数で表したもの
-const videoFrameRate = "5369318/89342"
+// videoFrameRate ... NTSC のフレームレートを ffmpeg の分数で表したもの。
+// ドットクロック 5369318 Hz ÷ 1フレーム 89341.5 ドット（描画が有効なとき奇数フレームは 1 ドット短いので、2フレームの平均）≒ 60.0988 fps
+const videoFrameRate = "10738636/178683"
 
 // VideoWriter ... 画面と音を ffmpeg で MP4（H.264・AAC）に書き出す。
 // 画面はフレームごとに ffmpeg へ流して映像だけの一時ファイルにし、音は WAVSink に溜めて、Close で両方を1つの MP4 にまとめる。
@@ -26,10 +28,30 @@ type VideoWriter struct {
 	audio   *WAVSink
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
-	stderr  bytes.Buffer
+	stderr  lockedBuffer
 	buf     []byte
 	frames  int
+	waited  bool
+	waitErr error
 	closed  bool
+}
+
+// lockedBuffer ... exec が別の goroutine で ffmpeg の標準エラーを書き込むので、読み書きを排他する
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // NewVideoWriter ... path に書き出す VideoWriter を作り、映像の ffmpeg を起動する。
@@ -129,15 +151,26 @@ func (v *VideoWriter) Write(samples []float32) {
 
 // WriteFrame ... 1フレームの画面を ffmpeg へ流す
 func (v *VideoWriter) WriteFrame(s *domain.Screen) error {
+	if v.closed || v.waited {
+		return errors.New("failed to write frame, video writer is already finished")
+	}
+	if len(s.Images) != domain.ResolutionHeight {
+		return fmt.Errorf("failed to write frame, screen height is wrong; height: %v", len(s.Images))
+	}
 	i := 0
-	for _, line := range s.Images {
+	for y, line := range s.Images {
+		if len(line) != domain.ResolutionWidth {
+			return fmt.Errorf("failed to write frame, screen width is wrong; y: %v, width: %v", y, len(line))
+		}
 		for _, c := range line {
 			v.buf[i], v.buf[i+1], v.buf[i+2], v.buf[i+3] = c.R, c.G, c.B, 0xFF
 			i += 4
 		}
 	}
 	if _, err := v.stdin.Write(v.buf); err != nil {
-		return fmt.Errorf("failed to write frame to ffmpeg; frame: %v, ffmpeg: %v: %w", v.frames+1, v.stderr.String(), err)
+		// ffmpeg が先に終わっている。終わるのを待ってから、ffmpeg が出したメッセージを添える
+		werr := v.wait()
+		return fmt.Errorf("failed to write frame to ffmpeg; frame: %v, ffmpeg: %v: %w", v.frames+1, v.stderr.String(), errors.Join(err, werr))
 	}
 	v.frames++
 	return nil
@@ -148,7 +181,21 @@ func (v *VideoWriter) Frames() int {
 	return v.frames
 }
 
-// Close ... 映像の ffmpeg を終わらせ、溜めた音とまとめて path に書き出す。一時ファイルは消す
+// wait ... 映像の ffmpeg の標準入力を閉じ、終わるのを待つ。2回目以降は1回目の結果を返す
+func (v *VideoWriter) wait() error {
+	if v.waited {
+		return v.waitErr
+	}
+	v.waited = true
+	cerr := v.stdin.Close()
+	if errors.Is(cerr, os.ErrClosed) {
+		cerr = nil
+	}
+	v.waitErr = errors.Join(cerr, v.cmd.Wait())
+	return v.waitErr
+}
+
+// Close ... 映像の ffmpeg を終わらせ、溜めた音とまとめて path に書き出す。一時ファイルは消す。2回目以降は何もしない
 func (v *VideoWriter) Close() (err error) {
 	if v.closed {
 		return nil
@@ -160,10 +207,7 @@ func (v *VideoWriter) Close() (err error) {
 		}
 	}()
 
-	if err := v.stdin.Close(); err != nil {
-		return fmt.Errorf("failed to close stdin of ffmpeg: %w", err)
-	}
-	if err := v.cmd.Wait(); err != nil {
+	if err := v.wait(); err != nil {
 		return fmt.Errorf("failed to encode video; ffmpeg: %v: %w", v.stderr.String(), err)
 	}
 	if err := v.audio.SaveWAV(v.audioPath()); err != nil {
@@ -175,6 +219,22 @@ func (v *VideoWriter) Close() (err error) {
 	mux.Stderr = &stderr
 	if err := mux.Run(); err != nil {
 		return fmt.Errorf("failed to mux video and audio; ffmpeg: %v: %w", stderr.String(), err)
+	}
+	return nil
+}
+
+// Abort ... path に書き出さずに終わる。ffmpeg を止めて一時ファイルを消す。途中で失敗したときの片付けに使う。Close の後は何もしない
+func (v *VideoWriter) Abort() error {
+	if v.closed {
+		return nil
+	}
+	v.closed = true
+	if !v.waited && v.cmd.Process != nil {
+		_ = v.cmd.Process.Kill()
+	}
+	_ = v.wait() // 止めたので失敗が返るが、片付けが目的なので無視する
+	if err := os.RemoveAll(v.tmpDir); err != nil {
+		return fmt.Errorf("failed to remove temp dir for video; path: %v: %w", v.tmpDir, err)
 	}
 	return nil
 }
