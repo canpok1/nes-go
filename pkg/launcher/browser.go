@@ -39,8 +39,10 @@ type Storage interface {
 // ROM と入力スクリプトはドラッグ&ドロップかファイルを選ぶ画面で受け取り、最近使った ROM は中身ごと Storage に覚えておく
 type BrowserOptions struct {
 	Storage Storage
-	// PickFile ... ext（ROMExt か ScriptExt）のファイルを選ぶ画面を出す。選ばれたファイルは DropFiles で渡す
+	// PickFile ... ext（ROMExt・ScriptExt・StateExt）のファイルを選ぶ画面を出す。選ばれたファイルは DropFiles で渡す
 	PickFile func(ext string)
+	// SaveFile ... data を name のファイルとして保存させる（ダウンロード）。状態の保存に使う。nil なら状態を保存できない
+	SaveFile func(name string, data []byte) error
 }
 
 // File ... ブラウザで受け取ったファイル（名前と中身）
@@ -51,8 +53,9 @@ type File struct {
 
 // DropFiles ... ブラウザで落としたり選んだりしたファイルを受け取る。.nes なら開いて最近使った ROM に入れ、
 // どれも .nes でなく、ゲーム中に .txt を受け取ったときは、入力スクリプトの再生のしかたを選ぶ画面を出す
+// （状態を読み込んでから再生すると選んであるか、.json と一緒に受け取ったときは、状態を読み込んで再生する）。.json（状態のファイル）なら読み込み方を選ぶ画面を出す
 func (l *Launcher) DropFiles(files []File) {
-	var script *File
+	var script, state *File
 	for i, f := range files {
 		if hasExt(f.Name, ROMExt) {
 			_ = l.openFile(f)
@@ -61,26 +64,52 @@ func (l *Launcher) DropFiles(files []File) {
 		if script == nil && hasExt(f.Name, ScriptExt) {
 			script = &files[i]
 		}
+		if state == nil && hasExt(f.Name, StateExt) {
+			state = &files[i]
+		}
+	}
+	if (script != nil || state != nil) && l.session == nil {
+		l.message = "入力スクリプトや状態のファイルを使う前に ROM を開いてください"
+		l.showMenu()
+		return
 	}
 	if script != nil {
-		if l.session == nil {
-			l.message = fmt.Sprintf("入力スクリプト（%v）を再生する前に ROM を開いてください", script.Name)
-			l.showMenu()
-			return
-		}
 		data := script.Data
-		l.showMenu()
-		l.push(l.scriptChoicePage(script.Name, func() (*headless.Script, error) {
+		parse := func() (*headless.Script, error) {
 			s, err := headless.ParseScript(strings.NewReader(string(data)))
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse script: %w", err)
 			}
 			return s, nil
-		}))
+		}
+		st := l.pendingState
+		if st == nil && state != nil {
+			// 状態のファイルと一緒に落としたら、状態を読み込んでからスクリプトを再生する
+			st = &stateFile{name: state.Name, data: state.Data}
+		}
+		if st != nil {
+			l.pendingState = nil
+			s, err := parse()
+			if err != nil {
+				l.message = fmt.Sprintf("%v を読めません: %v", script.Name, err)
+				l.showMenu()
+				return
+			}
+			_ = l.LoadState(st.name, st.data, s)
+			return
+		}
+		l.showMenu()
+		l.push(l.scriptChoicePage(script.Name, parse))
+		return
+	}
+	if state != nil {
+		data := state.Data
+		l.showMenu()
+		l.push(l.stateChoicePage(state.Name, func() ([]byte, error) { return data, nil }))
 		return
 	}
 	if len(files) > 0 {
-		l.message = fmt.Sprintf("%v は開けません（%v ファイルか %v の入力スクリプトを落としてください）", files[0].Name, ROMExt, ScriptExt)
+		l.message = fmt.Sprintf("%v は開けません（%v ファイル・%v の入力スクリプト・%v の状態のファイルを落としてください）", files[0].Name, ROMExt, ScriptExt, StateExt)
 		l.showMenu()
 	}
 }

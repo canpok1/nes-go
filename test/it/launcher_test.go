@@ -6,6 +6,8 @@ import (
 	"nes-go/pkg/impl"
 	"nes-go/pkg/launcher"
 	"nes-go/pkg/log"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -179,5 +181,87 @@ func TestLauncherPlayScript(t *testing.T) {
 				t.Errorf("wrong buttons after script\ngot : %#02x\nwant: %#02x", got, tt.wantLast)
 			}
 		})
+	}
+}
+
+// TestLauncherSaveLoadState は、Launcher がメニューで一時停止している本物の NES の状態を保存でき、
+// その状態のファイルを Launcher でも画面なしの NES でも読み込めることを確かめる
+func TestLauncherSaveLoadState(t *testing.T) {
+	log.SetLogLevel(log.LevelWarn)
+
+	// 状態のファイルは ROM と同じフォルダに書くので、ROM を一時フォルダに写す
+	dir := t.TempDir()
+	romPath := filepath.Join(dir, "input.nes")
+	rom, err := os.ReadFile(INPUT_ROM_PATH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(romPath, rom, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var frames atomic.Int64
+	renderer := headless.NewRenderer(func(frame int, _ *domain.Screen) error {
+		frames.Store(int64(frame))
+		return nil
+	})
+	newMachine := func(pad1 domain.Pad, r domain.Renderer) launcher.Machine {
+		return &domain.NES{
+			Bus: impl.NewBus(), CPU: impl.NewCPU(nil), PPU: impl.NewPPU2(), APU: impl.NewAPU(),
+			Pad1: pad1, Pad2: headless.NewScriptPad(nil), Renderer: r, Recorder: &domain.Recorder{},
+		}
+	}
+	l := launcher.New(launcher.Options{
+		NewMachine: newMachine,
+		Renderer:   renderer,
+		Pad:        headless.NewScriptPad(nil),
+		Now:        func() time.Time { return time.Date(2026, 12, 6, 15, 4, 5, 0, time.Local) },
+	})
+	defer l.Close()
+
+	if err := l.Open(romPath); err != nil {
+		t.Fatalf("failed to open\nerr: %v", err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for frames.Load() < 30 {
+		if time.Now().After(deadline) {
+			t.Fatalf("nes did not run")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	l.Press(launcher.KeyBack)
+
+	if err := l.SaveState(); err != nil {
+		t.Fatalf("failed to save state\nerr: %v", err)
+	}
+	state, err := os.ReadFile(filepath.Join(dir, "input-20261206-150405.json"))
+	if err != nil {
+		t.Fatalf("failed to read state\nerr: %v", err)
+	}
+
+	// 画面なしの NES でも読み込める
+	other := newStateMachine(t, INPUT_ROM_PATH)
+	if err := other.nes.LoadState(state); err != nil {
+		t.Fatalf("failed to load state into headless nes\nerr: %v", err)
+	}
+	// 読み込んだ状態をそのまま保存し直すと、同じ中身になる（読み込んだ状態がすべて反映されている）
+	if again, err := other.nes.SaveState(); err != nil || string(again) != string(state) {
+		t.Errorf("wrong state after load\ngot : %v bytes (err: %v)\nwant: %v bytes, same content", len(again), err, len(state))
+	}
+
+	// Launcher で読み込むと、メニューを閉じて続きを動かす
+	if err := l.LoadState("input-20261206-150405.json", state, nil); err != nil {
+		t.Fatalf("failed to load state\nerr: %v", err)
+	}
+	if l.MenuVisible() {
+		t.Errorf("wrong visibility\ngot : true\nwant: false")
+	}
+	resumed := frames.Load()
+	deadline = time.Now().Add(10 * time.Second)
+	for frames.Load() < resumed+10 {
+		if time.Now().After(deadline) {
+			t.Fatalf("nes did not resume")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

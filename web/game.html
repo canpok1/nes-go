@@ -63,6 +63,18 @@
     window.focus();
   });
 
+  // 状態のファイルなどをダウンロードさせる。Go（frontend.SaveFile）から呼ぶ。中身はどこにも送らない
+  window.nesgoSaveFile = (name, data) => {
+    const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const status = document.getElementById("status");
   const go = new Go();
   WebAssembly.instantiateStreaming(fetch("nes-go.wasm"), go.importObject)

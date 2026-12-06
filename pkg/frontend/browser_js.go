@@ -145,6 +145,23 @@ func (p *FilePicker) TakeFiles() []launcher.File {
 	return files
 }
 
+// SaveFile ... data を name のファイルとしてダウンロードさせる（ページの nesgoSaveFile を呼ぶ）。launcher.BrowserOptions の SaveFile に渡す。
+// ページに nesgoSaveFile が無い（古いページが残っている）ときと、JavaScript の例外はエラーにして返す
+func SaveFile(name string, data []byte) error {
+	f := js.Global().Get("nesgoSaveFile")
+	if f.Type() != js.TypeFunction {
+		return errors.New("failed to save file, page does not support download; reload the page")
+	}
+	if _, err := call(func() js.Value {
+		a := js.Global().Get("Uint8Array").New(len(data))
+		js.CopyBytesToJS(a, data)
+		return f.Invoke(name, a)
+	}); err != nil {
+		return fmt.Errorf("failed to save file; name: %v: %w", name, err)
+	}
+	return nil
+}
+
 // IsTouchDevice ... 主な入力が指（タッチパネル）の端末か。CSS の pointer: coarse で見分ける
 func IsTouchDevice() bool {
 	v, err := call(func() js.Value { return js.Global().Call("matchMedia", "(pointer: coarse)") })

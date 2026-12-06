@@ -2,6 +2,7 @@ package launcher_test
 
 import (
 	"errors"
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/headless"
 	"nes-go/pkg/launcher"
@@ -27,6 +28,42 @@ type fakeMachine struct {
 
 	failAt  int64 // このフレームで Run1Cycle がエラーを返す（0 なら返さない）
 	panicAt int64 // このフレームで panic する（0 ならしない）
+
+	inRender atomic.Bool // Render の中（フレームの区切り）にいるか
+	loaded   []string    // LoadState で読み込んだ中身（mu で守る）
+}
+
+// SaveState は、いまのフレーム数を中身にする。Render の中でなければ失敗する（Launcher はフレームの区切りでだけ呼ぶ）
+func (m *fakeMachine) SaveState() ([]byte, error) {
+	if !m.inRender.Load() {
+		return nil, errors.New("not at frame end")
+	}
+	return []byte(fmt.Sprintf("state:%d", m.frames.Load())), nil
+}
+
+// LoadState は「state:」で始まる中身だけを受け付けて覚える
+func (m *fakeMachine) LoadState(data []byte) error {
+	if !m.inRender.Load() {
+		return errors.New("not at frame end")
+	}
+	switch {
+	case string(data) == "other-rom":
+		return fmt.Errorf("mismatch: %w", domain.ErrStateROMMismatch)
+	case string(data) == "new-version":
+		return fmt.Errorf("version: %w", domain.ErrStateVersion)
+	case !strings.HasPrefix(string(data), "state:"):
+		return fmt.Errorf("broken: %w", domain.ErrStateFormat)
+	}
+	m.mu.Lock()
+	m.loaded = append(m.loaded, string(data))
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *fakeMachine) loadedStates() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.loaded...)
 }
 
 func (m *fakeMachine) Setup(romPath string) error {
@@ -57,7 +94,10 @@ func (m *fakeMachine) Run1Cycle() error {
 		panic("boom")
 	}
 	time.Sleep(100 * time.Microsecond)
-	if err := m.renderer.Render(&domain.Screen{}); err != nil {
+	m.inRender.Store(true)
+	err := m.renderer.Render(&domain.Screen{})
+	m.inRender.Store(false)
+	if err != nil {
 		return err
 	}
 	// NES と同じく、フレームを描いたあとでパッドを読む
@@ -352,7 +392,7 @@ func TestLauncherPause(t *testing.T) {
 			name:        "when esc is pressed in game, open menu and pause",
 			keys:        []launcher.Key{launcher.KeyBack},
 			wantVisible: true,
-			wantItems:   []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトを再生する...", "最近使った ROM", "フォルダをたどって選ぶ...", "終了"},
+			wantItems:   []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトを再生する...", "状態を保存する", "保存した状態を読み込む...", "最近使った ROM", "フォルダをたどって選ぶ...", "終了"},
 		},
 		{
 			name:        "when esc is pressed in menu, close it and resume",
@@ -473,7 +513,7 @@ func TestLauncherDrop(t *testing.T) {
 		{
 			name:        "when unsupported file is dropped, show message",
 			drop:        "roms/readme.md",
-			wantMessage: "readme.md は開けません（.nes ファイル・フォルダ・.txt の入力スクリプトを落としてください）",
+			wantMessage: "readme.md は開けません（.nes ファイル・フォルダ・.txt の入力スクリプト・.json の状態のファイルを落としてください）",
 		},
 	}
 

@@ -9,6 +9,7 @@ import (
 	"nes-go/pkg/log"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Key ... メニューの操作。フロントエンドがキーボードやマウスの入力をこれに直して渡す
@@ -39,6 +40,9 @@ type Options struct {
 
 	// Browser ... ブラウザ（ファイルをパスで開けない環境）で動かすときの設定。nil ならファイルをパスで開く
 	Browser *BrowserOptions
+
+	// Now ... いまの時刻（状態のファイルの名前に使う）。nil なら time.Now
+	Now func() time.Time
 }
 
 // item ... メニューの1行
@@ -96,6 +100,8 @@ type Launcher struct {
 	message string
 	quit    bool
 	rows    int // 直近の View で見えていた行数（ページ送りの幅）
+
+	pendingState *stateFile // ブラウザで、入力スクリプトのファイルを選んだら先に読み込む状態（stateChoicePage で選ぶ）
 }
 
 // New ... 設定を読み、最初のメニューを開いた状態の Launcher を作る
@@ -342,9 +348,10 @@ func (l *Launcher) Click(row int) {
 
 // Drop ... ウィンドウにファイルやフォルダを落としたときに呼ぶ。
 // フォルダなら ROM のフォルダにして中身を出し、.nes なら開く。どちらも無く、ゲーム中に .txt を落としたときは、
-// 入力スクリプトの再生のしかたを選ぶ画面を出す
+// 入力スクリプトの再生のしかたを選ぶ画面を、.json（状態のファイル）を落としたときは読み込み方を選ぶ画面を出す。
+// .txt と .json を一緒に落としたときは、状態を読み込んでから入力スクリプトを再生する
 func (l *Launcher) Drop(paths []string) {
-	script := ""
+	script, state := "", ""
 	for _, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {
@@ -365,6 +372,30 @@ func (l *Launcher) Drop(paths []string) {
 		if script == "" && hasExt(p, ScriptExt) {
 			script = p
 		}
+		if state == "" && hasExt(p, StateExt) {
+			state = p
+		}
+	}
+	if script != "" && state != "" && l.session != nil {
+		// 状態のファイルと入力スクリプトを一緒に落としたら、状態を読み込んでからスクリプトを再生する
+		l.showMenu()
+		data, err := os.ReadFile(state)
+		if err != nil {
+			l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(state), err)
+			return
+		}
+		l.loadStateAndPlay(filepath.Base(state), data, script)
+		return
+	}
+	if script == "" && state != "" {
+		if l.session == nil {
+			l.message = fmt.Sprintf("状態のファイル（%v）を読み込む前に ROM を開いてください", filepath.Base(state))
+			l.showMenu()
+			return
+		}
+		l.showMenu()
+		l.pickStateFile(state)
+		return
 	}
 	if script != "" {
 		if l.session == nil {
@@ -377,7 +408,7 @@ func (l *Launcher) Drop(paths []string) {
 		return
 	}
 	if len(paths) > 0 {
-		l.message = fmt.Sprintf("%v は開けません（%v ファイル・フォルダ・%v の入力スクリプトを落としてください）", filepath.Base(paths[0]), ROMExt, ScriptExt)
+		l.message = fmt.Sprintf("%v は開けません（%v ファイル・フォルダ・%v の入力スクリプト・%v の状態のファイルを落としてください）", filepath.Base(paths[0]), ROMExt, ScriptExt, StateExt)
 		l.showMenu()
 	}
 }
@@ -455,6 +486,8 @@ func (l *Launcher) replace(p *page) {
 }
 
 func (l *Launcher) back() {
+	// スクリプトのファイルを選ばずに戻ったら、先に読み込むはずだった状態は忘れる（あとで選んだスクリプトに付けない）
+	l.pendingState = nil
 	if len(l.pages) > 1 {
 		l.pages = l.pages[:len(l.pages)-1]
 		l.top().rebuild()
@@ -466,6 +499,7 @@ func (l *Launcher) back() {
 }
 
 func (l *Launcher) resetMenu() {
+	l.pendingState = nil
 	l.pages = nil
 	l.push(l.mainPage())
 }
@@ -484,6 +518,7 @@ func (l *Launcher) showMenu() {
 
 func (l *Launcher) hideMenu() {
 	l.visible = false
+	l.pendingState = nil
 	if l.session != nil {
 		l.session.setPaused(false)
 	}
@@ -560,7 +595,13 @@ func (l *Launcher) mainPage() *page {
 			if l.opts.Browser != nil {
 				p.add("入力スクリプトのファイルを選んで再生する...", func() { l.opts.Browser.PickFile(ScriptExt) })
 			} else {
-				p.add("入力スクリプトを再生する...", func() { l.push(l.scriptsPage()) })
+				p.add("入力スクリプトを再生する...", func() { l.push(l.scriptsPage(l.pickScriptFile)) })
+			}
+			p.add("状態を保存する", func() { _ = l.SaveState() })
+			if l.opts.Browser != nil {
+				p.add("状態のファイルを選んで読み込む...", func() { l.opts.Browser.PickFile(StateExt) })
+			} else {
+				p.add("保存した状態を読み込む...", func() { l.push(l.statesPage()) })
 			}
 		}
 		if len(l.config.RecentROMs) > 0 {
@@ -574,7 +615,7 @@ func (l *Launcher) mainPage() *page {
 		if l.config.ROMDir != "" {
 			p.add("ROM のフォルダ: "+l.config.ROMDir, func() { l.push(l.folderPage()) })
 		}
-		p.add("フォルダをたどって選ぶ...", func() { l.push(l.browsePage(l.browseStart(), browseROM)) })
+		p.add("フォルダをたどって選ぶ...", func() { l.push(l.browsePage(l.browseStart(), browseROM, nil)) })
 		p.add("終了", func() { l.quit = true })
 	}}
 }
@@ -599,7 +640,7 @@ func (l *Launcher) folderPage() *page {
 	return &page{build: func(p *page) {
 		dir := l.config.ROMDir
 		p.title = "ROM のフォルダ: " + dir
-		p.add("[フォルダを変える...]", func() { l.push(l.browsePage(dir, browseROM)) })
+		p.add("[フォルダを変える...]", func() { l.push(l.browsePage(dir, browseROM, nil)) })
 		files, err := ListFiles(dir, ROMExt)
 		if err != nil {
 			p.add(fmt.Sprintf("（読めません: %v）", err), nil)
@@ -619,16 +660,21 @@ type browseKind int
 
 const (
 	browseROM    browseKind = iota // ROM を選んで開く。いま見ているフォルダを ROM のフォルダにもできる
-	browseScript                   // 入力スクリプトを選んで再生する
+	browseScript                   // 入力スクリプトを選ぶ
+	browseState                    // 状態のファイルを選ぶ
 )
 
-func (l *Launcher) browsePage(dir string, kind browseKind) *page {
+// browsePage ... dir をたどる画面。入力スクリプトと状態のファイルは、選んだら pick に渡す（ROM は開く）
+func (l *Launcher) browsePage(dir string, kind browseKind, pick func(path string)) *page {
 	return &page{build: func(p *page) {
 		p.title = dir
 		ext := ROMExt
-		if kind == browseScript {
+		switch kind {
+		case browseScript:
 			ext = ScriptExt
-		} else {
+		case browseState:
+			ext = StateExt
+		default:
 			p.add("[このフォルダを ROM のフォルダにする]", func() {
 				l.setROMDir(dir)
 				l.back()
@@ -640,7 +686,7 @@ func (l *Launcher) browsePage(dir string, kind browseKind) *page {
 			})
 		}
 		if parent := filepath.Dir(dir); parent != dir {
-			p.add("../", func() { l.replace(l.browsePage(parent, kind)) })
+			p.add("../", func() { l.replace(l.browsePage(parent, kind, pick)) })
 		}
 		ents, err := ListDir(dir, ext)
 		if err != nil {
@@ -650,11 +696,11 @@ func (l *Launcher) browsePage(dir string, kind browseKind) *page {
 		for _, e := range ents {
 			path := e.Path
 			if e.IsDir {
-				p.add(e.Name+"/", func() { l.replace(l.browsePage(path, kind)) })
+				p.add(e.Name+"/", func() { l.replace(l.browsePage(path, kind, pick)) })
 				continue
 			}
-			if kind == browseScript {
-				p.add(e.Name, func() { l.push(l.scriptFileChoicePage(path)) })
+			if kind != browseROM {
+				p.add(e.Name, func() { pick(path) })
 				continue
 			}
 			p.add(e.Name, l.openAction(path))
@@ -662,12 +708,17 @@ func (l *Launcher) browsePage(dir string, kind browseKind) *page {
 	}}
 }
 
-// scriptsPage ... 動かしている ROM と同じフォルダの入力スクリプトの一覧
-func (l *Launcher) scriptsPage() *page {
+// pickScriptFile ... 入力スクリプトを選んだら、再生のしかたを選ぶ画面を出す
+func (l *Launcher) pickScriptFile(path string) {
+	l.push(l.scriptFileChoicePage(path))
+}
+
+// scriptsPage ... 動かしている ROM と同じフォルダの入力スクリプトの一覧。選んだら pick に渡す
+func (l *Launcher) scriptsPage(pick func(path string)) *page {
 	return &page{build: func(p *page) {
 		dir := filepath.Dir(l.ROMPath())
 		p.title = "入力スクリプト: " + dir
-		p.add("[フォルダをたどって選ぶ...]", func() { l.push(l.browsePage(dir, browseScript)) })
+		p.add("[フォルダをたどって選ぶ...]", func() { l.push(l.browsePage(dir, browseScript, pick)) })
 		files, err := ListFiles(dir, ScriptExt)
 		if err != nil {
 			p.add(fmt.Sprintf("（読めません: %v）", err), nil)
@@ -675,7 +726,7 @@ func (l *Launcher) scriptsPage() *page {
 		}
 		for _, f := range files {
 			path := f.Path
-			p.add(f.Name, func() { l.push(l.scriptFileChoicePage(path)) })
+			p.add(f.Name, func() { pick(path) })
 		}
 		if len(files) == 0 {
 			p.add(fmt.Sprintf("（%v ファイルがありません）", ScriptExt), nil)
