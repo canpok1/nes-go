@@ -22,16 +22,30 @@ linters:
   settings:
     depguard:
       rules:
-        # ebiten を import してよいのは描画・入力・エントリポイントだけ
+        # ebiten を import してよいのは描画・入力（pkg/frontend）とエントリポイントだけ
         ebiten:
           files:
             - "$all"
-            - "!**/pkg/impl/renderer.go"
-            - "!**/pkg/impl/pad.go"
+            - "!**/pkg/frontend/**"
             - "!**/cmd/**"
           deny:
             - pkg: github.com/hajimehoshi/ebiten
-              desc: ebiten を使ってよいのは pkg/impl/renderer.go・pkg/impl/pad.go・cmd だけ（docs/development/architecture.md）
+              desc: ebiten を使ってよいのは pkg/frontend と cmd だけ（docs/development/architecture.md）
+        # pkg/frontend を import してよいのはエントリポイントだけ
+        no-frontend:
+          files:
+            - "$all"
+            - "!**/cmd/**"
+          deny:
+            - pkg: nes-go/pkg/frontend
+              desc: pkg/frontend は cmd だけが使う。エミュレータ本体は domain.Renderer / domain.Pad の interface を通して使う（docs/development/architecture.md）
+        # pkg/frontend は domain の interface を実装する。エミュレータ本体の実装には依存しない
+        frontend:
+          files:
+            - "**/pkg/frontend/**"
+          deny:
+            - pkg: nes-go/pkg/impl
+              desc: pkg/frontend は pkg/impl 配下に依存しない（docs/development/architecture.md）
         # cmd はどこからも import しない
         no-cmd:
           files:

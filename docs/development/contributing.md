@@ -3,12 +3,14 @@
 ## 前提条件
 
 - Go: `go.mod` は `go 1.13` のままだが、CI は `go-version: stable`（最新の安定版）で動かしている。手元も最新の安定版でよい
-- ebiten v1.10.2 が cgo で GL / X11（macOS では Cocoa）を使うため、C コンパイラが要る
+- ebiten v1.10.2 が cgo で GL / X11（macOS では Cocoa）を使うため、`pkg/frontend` と `cmd` のビルドに C コンパイラが要る
 - Linux では次のパッケージが要る（CI と同じ）
 
   ```bash
-  sudo apt-get install -y libgl1-mesa-dev xorg-dev xvfb
+  sudo apt-get install -y libgl1-mesa-dev xorg-dev
   ```
+
+- エミュレータ本体（`pkg/domain`・`pkg/impl` 配下・`test/`）は ebiten に依存しないので、`make test-core` なら C コンパイラも上のパッケージも要らない
 
 ## よく使うコマンド
 
@@ -35,18 +37,16 @@ make lint        # golangci-lint（設定は .golangci.yml）
 make mock        # pkg/domain の interface からモックを作り直す
 make check-mock  # モックを作り直して差分が出たら失敗
 make check-tidy  # go mod tidy で差分が出たら失敗
-make test        # go test ./...（Linux では xvfb-run -a を付ける）
+make test        # go test ./...
+make test-core   # エミュレータ本体だけを cgo なしでテスト（GL / X11 が無くても動く）
 
 # 特定のテストだけ
-go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN              # macOS
-xvfb-run -a go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN  # Linux
+go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
 ```
 
 - `check-mock` と `check-tidy` は、作り直したモックや整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
 - golangci-lint v2.15.0 は Go 1.26 以上を要する。手元の Go が古くても、Go のツールチェーン自動切り替えで新しい Go が取得される
-- Linux で `make lint` と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（ebiten v1 の cgo を型検査・ビルドするため）
-
-Linux でテストに `xvfb-run` が要るのは、ebiten v1 がパッケージの初期化時にウィンドウシステムを要求し、`pkg/impl` を import するテスト（`test/it`）が起動できないため。
+- Linux で `make check`（vet・lint）と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（`pkg/frontend` と `cmd` の ebiten v1 の cgo を型検査・ビルドするため）。画面（Xvfb）は要らない
 
 README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` は存在しない。
 
@@ -69,7 +69,7 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
-| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make test` |
+| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make test-core` → `make test` |
 | `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
 | `release.yml` | macos-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
 

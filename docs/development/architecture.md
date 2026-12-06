@@ -14,11 +14,12 @@ pkg/impl/             domain の interface の実装
   cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
   ppu2.go             現行の PPU（ドット単位）
   ppu.go              旧 PPU。どこからも使われていない（NewPPU の呼び出し元が無い）
-  renderer.go         ebiten による描画
-  pad.go              ebiten のキー入力によるパッド
 pkg/impl/component/   CPU / PPU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、シフトレジスタ、OAM、
                       BG / スプライトの制御）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
+pkg/frontend/         描画・入力。ebiten を使う（cmd だけが使う）
+  renderer.go         ebiten による描画（domain.Renderer の実装）
+  pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
 pkg/log/              ログ出力（レベル付き、printf 形式）
 pkg/mock_domain/      MockGen で生成した domain の interface のモック
 test/it/              結合テスト（nestest の実行ログ照合）
@@ -31,23 +32,27 @@ import 文から読み取れる依存は次のとおり。
 
 ```
 cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/component ──→ pkg/domain ──→ pkg/log
-                 └──────────────────────────────→ pkg/impl/component
+   │             └──────────────────────────────→ pkg/impl/component
+   └────→ pkg/frontend ──→ ebiten
+                └────────────────────────────────────────────────────→ pkg/domain
 ```
 
 - `pkg/domain` は標準ライブラリ・`golang.org/x/xerrors`・`pkg/log` だけに依存している。ebiten にも `pkg/impl` にも依存しない
 - `pkg/impl/component` は `pkg/domain` だけに依存している
-- ebiten を import しているのは `pkg/impl/renderer.go`・`pkg/impl/pad.go`・`cmd/*` だけ
+- ebiten を import しているのは `pkg/frontend`・`cmd/*` だけ。エミュレータ本体（`pkg/domain`・`pkg/impl` 配下・`test/`）は ebiten に依存しないので、cgo も GL / X11 も画面も無しでテストできる（`make test-core`）
+- `pkg/frontend` を import するのは `cmd/*` だけ。エミュレータ本体は `domain.Renderer`・`domain.Pad` の interface を通して使う
 
 この形を崩さない。特に次は入れない。
 
 - `pkg/domain` から `pkg/impl` 配下や ebiten への import
-- `pkg/impl/component` や `pkg/impl/instruction` から ebiten への import
+- `pkg/impl` 配下から ebiten や `pkg/frontend` への import
+- `pkg/frontend` から `pkg/impl` 配下への import
 
 この依存ルールは golangci-lint の depguard で検査している（`.golangci.yml` の `depguard.rules`、`make lint`）。新しいパッケージを足すときは、ここと `.golangci.yml` の両方に置き場所と依存してよい先を書き足す。
 
-なお `domain → impl` のような逆向きの import は、そもそも Go の import 循環としてコンパイルエラーになる。depguard が実際に効くのは、ebiten の使用箇所の制限と、これから足すパッケージの依存の向きである。
+なお `domain → impl` のような逆向きの import は、そもそも Go の import 循環としてコンパイルエラーになる。depguard が実際に効くのは、ebiten と `pkg/frontend` の使用箇所の制限と、これから足すパッケージの依存の向きである。
 
-（推測）ebiten v2 への移行や、描画・入力のコアからの分離を見据えると、ebiten を触るファイルを増やさないことが重要になる。
+ebiten v2 へ移行するときに書き換えるのは `pkg/frontend` と `cmd/*` だけで済む。ebiten を触るファイルをこの外に増やさない。
 
 ## 各パッケージの置き場所の目安
 
@@ -56,6 +61,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
 | `pkg/domain` | 複数の実装から使う型と定数（`Address`、`Mnemonic`、`AddressingMode`、`OpcodeProps`、`Screen`、`Palette` など）、interface（`CPU`・`PPU`・`Bus`・`Renderer`・`Pad`）、ハードウェアに依存しないロジック（iNES ヘッダ解析、座標変換） |
 | `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2` のように **domain の interface 型を返す** |
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
+| `pkg/frontend` | 描画・入力など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`）。コンストラクタは domain の interface 型を返す |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
