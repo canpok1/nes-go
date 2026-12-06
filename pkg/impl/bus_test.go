@@ -1,9 +1,6 @@
 package impl
 
-// Bus の現状の振る舞いを固定するテスト。
-// 実機と違う振る舞い（既知のバグ・未実装）もそのまま期待値にしており、該当するケースには
-// 「現状の振る舞い（実機と異なる）」とコメントで書いている。直すときはテストも一緒に直す
-// （docs/development/roadmap.md の「既知の課題」）。
+// Bus（CPU・PPU から見たメモリマップ）のテスト（docs/spec/memory-map.md、cartridge.md、controller.md）
 
 import (
 	"errors"
@@ -38,17 +35,6 @@ func newTestBus(prgSize int, ppu domain.PPU, cpu domain.CPU, pad1, pad2 domain.P
 	b := NewBus().(*Bus)
 	b.Setup(rom, ppu, cpu, vram, pad1, pad2)
 	return b, vram
-}
-
-// didPanic は f が panic したかを返す。
-func didPanic(f func()) (panicked bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			panicked = true
-		}
-	}()
-	f()
-	return false
 }
 
 func TestBusNotSetup(t *testing.T) {
@@ -151,53 +137,28 @@ func TestBusReadByCPUFromWRAMMirror(t *testing.T) {
 }
 
 func TestBusWriteByCPUToWRAMMirror(t *testing.T) {
-	// 現状の振る舞い（実機と異なる）: WRAM のミラーへの書き込みは index を
-	// (addr - 0x0800) & 0x17FF で求めているため、0x1800 以上（ミラー3）では WRAM（0x0800 バイト）の
-	// 範囲を超えて panic する。実機では addr & 0x07FF に書き込まれる。
-	// 0x1000〜0x17FF（ミラー2）は & 0x17FF で bit 11 が落ちるので、たまたま正しい位置に書き込まれる。
+	// WRAM のミラー（0x0800〜0x1FFF）への書き込みは addr & 0x07FF に入る
 	tests := []struct {
 		name      string
 		addr      domain.Address
-		wantPanic bool
+		wantIndex int
 	}{
-		{
-			name:      "when write 0x0800 (mirror 1), not panic",
-			addr:      0x0800,
-			wantPanic: false,
-		},
-		{
-			name:      "when write 0x0FFF (mirror 1), not panic",
-			addr:      0x0FFF,
-			wantPanic: false,
-		},
-		{
-			name:      "when write 0x1000 (mirror 2), not panic",
-			addr:      0x1000,
-			wantPanic: false,
-		},
-		{
-			name:      "when write 0x17FF (mirror 2), not panic",
-			addr:      0x17FF,
-			wantPanic: false,
-		},
-		{
-			name:      "when write 0x1800 (mirror 3), panic (known bug)",
-			addr:      0x1800,
-			wantPanic: true,
-		},
-		{
-			name:      "when write 0x1FFF (mirror 3), panic (known bug)",
-			addr:      0x1FFF,
-			wantPanic: true,
-		},
+		{name: "when write 0x0800 (mirror 1), store to WRAM[0x000]", addr: 0x0800, wantIndex: 0x000},
+		{name: "when write 0x0FFF (mirror 1), store to WRAM[0x7FF]", addr: 0x0FFF, wantIndex: 0x7FF},
+		{name: "when write 0x1000 (mirror 2), store to WRAM[0x000]", addr: 0x1000, wantIndex: 0x000},
+		{name: "when write 0x17FF (mirror 2), store to WRAM[0x7FF]", addr: 0x17FF, wantIndex: 0x7FF},
+		{name: "when write 0x1800 (mirror 3), store to WRAM[0x000]", addr: 0x1800, wantIndex: 0x000},
+		{name: "when write 0x1FFF (mirror 3), store to WRAM[0x7FF]", addr: 0x1FFF, wantIndex: 0x7FF},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b, _ := newTestBus(0x4000, nil, nil, nil, nil)
-			got := didPanic(func() { _ = b.WriteByCPU(tt.addr, 0xAB) })
-			if got != tt.wantPanic {
-				t.Errorf("wrong panic\ngot : %v\nwant: %v", got, tt.wantPanic)
+			if err := b.WriteByCPU(tt.addr, 0xAB); err != nil {
+				t.Fatalf("unexpected error; %v", err)
+			}
+			if got := b.wram[tt.wantIndex]; got != 0xAB {
+				t.Errorf("wrong WRAM\ngot : %#v\nwant: %#v", got, 0xAB)
 			}
 		})
 	}
@@ -285,6 +246,7 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 		name       string
 		addr       domain.Address
 		wantErrMsg string // 空ならエラーなし。エラーなしのときは同じアドレスを読んで書いた値が返ることも確かめる
+		ignored    bool   // 書き込みが無視される（読むと書く前の値が返る）
 	}{
 		{
 			name:       "when write 0x4000 (APU), store data",
@@ -302,21 +264,31 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 			wantErrMsg: "",
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: 拡張 ROM の判定が 0x4000〜0x401F になっていて到達しないため、
-			// 「cannot write EX ROM」ではなく範囲外のエラーになる
-			name:       "when write 0x4020 (EX ROM), return out of range error (known bug)",
-			addr:       0x4020,
-			wantErrMsg: "addr out of range; addr: 0x4020",
+			// 0x4017 への書き込みは APU のフレームカウンタ（コントローラ2へは送らない）
+			name: "when write 0x4017 (APU frame counter), store data",
+			addr: 0x4017,
 		},
 		{
-			name:       "when write 0x8000 (PRG-ROM), return error",
-			addr:       0x8000,
-			wantErrMsg: "cannot write PRG-ROM; addr: 0x8000",
+			// マッパー0 の 0x4020〜0x5FFF には何もつながっていない
+			name:    "when write 0x4020 (EX ROM), ignore it",
+			addr:    0x4020,
+			ignored: true,
 		},
 		{
-			name:       "when write 0xFFFF (PRG-ROM), return error",
-			addr:       0xFFFF,
-			wantErrMsg: "cannot write PRG-ROM; addr: 0xffff",
+			name:    "when write 0x5FFF (EX ROM), ignore it",
+			addr:    0x5FFF,
+			ignored: true,
+		},
+		{
+			// PRG-ROM への書き込みは何も起きない
+			name:    "when write 0x8000 (PRG-ROM), ignore it",
+			addr:    0x8000,
+			ignored: true,
+		},
+		{
+			name:    "when write 0xFFFF (PRG-ROM), ignore it",
+			addr:    0xFFFF,
+			ignored: true,
 		},
 	}
 
@@ -324,6 +296,13 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b, _ := newTestBus(0x4000, nil, nil, nil, nil)
 			var data byte = 0xAB
+			var before byte
+			if tt.ignored {
+				var err error
+				if before, err = b.ReadByRecorder(tt.addr); err != nil {
+					t.Fatalf("failed to read before write\nerr: %v", err)
+				}
+			}
 
 			err := b.WriteByCPU(tt.addr, data)
 
@@ -339,9 +318,19 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 			if err != nil {
 				t.Fatalf("failed to write\nerr: %v", err)
 			}
+			if tt.addr == 0x4017 {
+				// 0x4017 を読むとコントローラ2 になるので、書いた値は io で確かめる
+				if got := b.io[0x17]; got != data {
+					t.Errorf("wrong data\ngot : %#v\nwant: %#v", got, data)
+				}
+				return
+			}
 			got, err := b.ReadByCPU(tt.addr)
 			if err != nil {
 				t.Fatalf("failed to read\nerr: %v", err)
+			}
+			if tt.ignored {
+				data = before
 			}
 			if got != data {
 				t.Errorf("wrong data\ngot : %#v\nwant: %#v", got, data)
@@ -458,10 +447,8 @@ func TestBusWriteByCPUToPPURegisters(t *testing.T) {
 }
 
 func TestBusReadByCPUFromPad(t *testing.T) {
-	// 読む順番は A, B, Select, Start, Up, Down, Left, Right。
-	// 現状の振る舞い（実機と異なる）: 8回読んだあとは 0 を返し続ける（純正コントローラは 1 を返す）。
-	// また、ストローブ（1 を書いてから 0 を書く）は書いたポートのカウンタだけを戻す
-	// （実機では 0x4016 への書き込みが両方のコントローラに効き、0x4017 への書き込みは APU のフレームカウンタ）。
+	// 読む順番は A, B, Select, Start, Up, Down, Left, Right。8回読んだあとは 1 を返し続ける（純正コントローラ）。
+	// ストローブは 0x4016 への書き込みで、両方のコントローラに効く
 	order := []domain.ButtonType{
 		domain.ButtonTypeA,
 		domain.ButtonTypeB,
@@ -480,22 +467,22 @@ func TestBusReadByCPUFromPad(t *testing.T) {
 		want    []byte // ストローブ後に 10 回読んだ結果
 	}{
 		{
-			name:    "when A of pad1 is pressed, return 1 at 1st read and 0 after 8 reads (known bug)",
+			name:    "when A of pad1 is pressed, return 1 at 1st read and 1 after 8 reads",
 			addr:    0x4016,
 			pressed: domain.ButtonTypeA,
-			want:    []byte{1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			want:    []byte{1, 0, 0, 0, 0, 0, 0, 0, 1, 1},
 		},
 		{
-			name:    "when Right of pad1 is pressed, return 1 at 8th read and 0 after 8 reads (known bug)",
+			name:    "when Right of pad1 is pressed, return 1 at 8th read and 1 after 8 reads",
 			addr:    0x4016,
 			pressed: domain.ButtonTypeRight,
-			want:    []byte{0, 0, 0, 0, 0, 0, 0, 1, 0, 0},
+			want:    []byte{0, 0, 0, 0, 0, 0, 0, 1, 1, 1},
 		},
 		{
-			name:    "when Start of pad2 is pressed, return 1 at 4th read and 0 after 8 reads (known bug)",
+			name:    "when Start of pad2 is pressed and strobe 0x4016, return 1 at 4th read and 1 after 8 reads",
 			addr:    0x4017,
 			pressed: domain.ButtonTypeStart,
-			want:    []byte{0, 0, 0, 1, 0, 0, 0, 0, 0, 0},
+			want:    []byte{0, 0, 0, 1, 0, 0, 0, 0, 1, 1},
 		},
 	}
 
@@ -515,11 +502,11 @@ func TestBusReadByCPUFromPad(t *testing.T) {
 				b, _ = newTestBus(0x4000, nil, nil, nil, mPad)
 			}
 
-			// ストローブ
-			if err := b.WriteByCPU(tt.addr, 0x01); err != nil {
+			// ストローブ（どちらのコントローラも 0x4016 に書く）
+			if err := b.WriteByCPU(0x4016, 0x01); err != nil {
 				t.Fatalf("failed to write\nerr: %v", err)
 			}
-			if err := b.WriteByCPU(tt.addr, 0x00); err != nil {
+			if err := b.WriteByCPU(0x4016, 0x00); err != nil {
 				t.Fatalf("failed to write\nerr: %v", err)
 			}
 
@@ -542,8 +529,7 @@ func TestBusReadByCPUFromPad(t *testing.T) {
 }
 
 func TestBusPadStrobe(t *testing.T) {
-	// 現状の振る舞い（実機と異なる）: 1 を書いてから 0 を書いたときだけカウンタを戻す。
-	// 実機では 1 を書いている間は常に A を返し続け、0 を書いた時点から順に読める
+	// 1 を書いている間は常に A を返し続け、0 を書いた時点から順に読める
 	tests := []struct {
 		name   string
 		writes []byte // 1回読んだあとに 0x4016 へ書く値
@@ -560,9 +546,9 @@ func TestBusPadStrobe(t *testing.T) {
 			want:   0,
 		},
 		{
-			name:   "when write only 0x01, not reset read count and return B (known bug)",
+			name:   "when write only 0x01, return A while strobe is high",
 			writes: []byte{0x01},
-			want:   0,
+			want:   1,
 		},
 	}
 
@@ -664,14 +650,12 @@ func TestBusReadByRecorder(t *testing.T) {
 }
 
 func TestBusReadByPPU(t *testing.T) {
-	// 現状の振る舞い（実機と異なる）: ネームテーブル4面を独立に持つため、0x2400 以上のネームテーブル・属性テーブルは
-	// 実機（NROM の水平・垂直ミラーリング）とは別の場所から読む。該当するケースには (known bug) を付けている
 	tests := []struct {
-		name       string
-		setup      func(v *domain.VRAM)
-		addr       domain.Address
-		want       byte
-		wantErrMsg string
+		name      string
+		mirroring domain.Mirroring
+		setup     func(v *domain.VRAM)
+		addr      domain.Address
+		want      byte
 	}{
 		{
 			name: "when read 0x0010 (pattern table 0), return CHR-ROM[0x0010]",
@@ -696,24 +680,41 @@ func TestBusReadByPPU(t *testing.T) {
 			want:  0xA1,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: ミラーリングに対応しておらず、ネームテーブル4面を独立に持つ。
-			// 実機（NROM）では水平・垂直ミラーリングで 0x2400 は 0x2000 か 0x2800 と同じ場所になる
-			name:  "when read 0x2401 (name table 1), return NameTable1[1] (known bug)",
-			setup: func(v *domain.VRAM) { v.NameTable1[1] = 0xA2 },
-			addr:  0x2401,
-			want:  0xA2,
+			// 水平ミラーリング: $2000=$2400、$2800=$2C00
+			name:      "when horizontal mirroring and read 0x2401, return NameTable0[1]",
+			mirroring: domain.MirroringHorizontal,
+			setup:     func(v *domain.VRAM) { v.NameTable0[1] = 0xA2 },
+			addr:      0x2401,
+			want:      0xA2,
 		},
 		{
-			name:  "when read 0x2801 (name table 2), return NameTable2[1] (known bug)",
-			setup: func(v *domain.VRAM) { v.NameTable2[1] = 0xA3 },
-			addr:  0x2801,
-			want:  0xA3,
+			name:      "when horizontal mirroring and read 0x2FFF, return AttributeTable1[0x3F]",
+			mirroring: domain.MirroringHorizontal,
+			setup:     func(v *domain.VRAM) { v.AttributeTable1[0x3F] = 0xA4 },
+			addr:      0x2FFF,
+			want:      0xA4,
 		},
 		{
-			name:  "when read 0x2FFF (attribute table 3), return AttributeTable3[0x3F] (known bug)",
-			setup: func(v *domain.VRAM) { v.AttributeTable3[0x3F] = 0xA4 },
-			addr:  0x2FFF,
-			want:  0xA4,
+			// 垂直ミラーリング: $2000=$2800、$2400=$2C00
+			name:      "when vertical mirroring and read 0x2801, return NameTable0[1]",
+			mirroring: domain.MirroringVertical,
+			setup:     func(v *domain.VRAM) { v.NameTable0[1] = 0xA3 },
+			addr:      0x2801,
+			want:      0xA3,
+		},
+		{
+			name:      "when vertical mirroring and read 0x2C01, return NameTable1[1]",
+			mirroring: domain.MirroringVertical,
+			setup:     func(v *domain.VRAM) { v.NameTable1[1] = 0xA7 },
+			addr:      0x2C01,
+			want:      0xA7,
+		},
+		{
+			name:      "when four screen and read 0x2C01, return NameTable3[1]",
+			mirroring: domain.MirroringFourScreen,
+			setup:     func(v *domain.VRAM) { v.NameTable3[1] = 0xA8 },
+			addr:      0x2C01,
+			want:      0xA8,
 		},
 		{
 			name:  "when read 0x3001 (mirror of 0x2001), return NameTable0[1]",
@@ -722,9 +723,9 @@ func TestBusReadByPPU(t *testing.T) {
 			want:  0xA5,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: ミラーの計算が % 0x0EFF のため、0x3EFF は 0x2EFF ではなく 0x2000 になる
-			name:  "when read 0x3EFF, return NameTable0[0] (known bug)",
-			setup: func(v *domain.VRAM) { v.NameTable0[0] = 0xA6 },
+			// 0x3EFF は 0x2EFF のミラー（水平ミラーリングでは NameTable1[0x2FF]）
+			name:  "when read 0x3EFF, return the same as 0x2EFF",
+			setup: func(v *domain.VRAM) { v.NameTable1[0x2FF] = 0xA6 },
 			addr:  0x3EFF,
 			want:  0xA6,
 		},
@@ -741,53 +742,46 @@ func TestBusReadByPPU(t *testing.T) {
 			want:  0x2E,
 		},
 		{
+			name:  "when read 0x3F10 (mirror of 0x3F00), return BackgroundPalette[0][0]",
+			setup: func(v *domain.VRAM) { v.BackgroundPalette[0][0] = 0x0D },
+			addr:  0x3F10,
+			want:  0x0D,
+		},
+		{
 			name:  "when read 0x3F25 (mirror of 0x3F05), return BackgroundPalette[1][1]",
 			setup: func(v *domain.VRAM) { v.BackgroundPalette[1][1] = 0x16 },
 			addr:  0x3F25,
 			want:  0x16,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: ミラーの計算が % 0x1F のため、0x3F3F 以上はすべて正しい位置からずれる。
-			// 0x3F3F は 0x3F1F ではなく 0x3F00 になる
-			name:  "when read 0x3F3F, return BackgroundPalette[0][0] (known bug)",
-			setup: func(v *domain.VRAM) { v.BackgroundPalette[0][0] = 0x0F },
+			name:  "when read 0x3F3F (mirror of 0x3F1F), return SpritePalette[3][3]",
+			setup: func(v *domain.VRAM) { v.SpritePalette[3][3] = 0x0F },
 			addr:  0x3F3F,
 			want:  0x0F,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: 0x3FFF は 0x3F1F ではなく 0x3F06 になる
-			name:  "when read 0x3FFF, return BackgroundPalette[1][2] (known bug)",
-			setup: func(v *domain.VRAM) { v.BackgroundPalette[1][2] = 0x17 },
+			name:  "when read 0x3FFF (mirror of 0x3F1F), return SpritePalette[3][3]",
+			setup: func(v *domain.VRAM) { v.SpritePalette[3][3] = 0x17 },
 			addr:  0x3FFF,
 			want:  0x17,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: アドレスを 14 ビットでマスクしないため、0x4000 以上は範囲外のエラーになる
-			// （スーパーマリオが $8EBB の STA $2007 で落ちる原因）。実機では 0x4000 は 0x0000 のミラー
-			name:       "when read 0x4000, return out of range error (known bug)",
-			addr:       0x4000,
-			wantErrMsg: "addr out of range; addr: 0x4000",
+			// PPU のアドレスは 14 ビット。0x4000 は 0x0000 のミラー
+			name: "when read 0x4010, return the same as 0x0010",
+			addr: 0x4010,
+			want: 0x10,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b, vram := newTestBus(0x4000, nil, nil, nil, nil)
+			b.mirroring = tt.mirroring
 			if tt.setup != nil {
 				tt.setup(vram)
 			}
 
 			got, err := b.ReadByPPU(tt.addr)
-
-			if tt.wantErrMsg != "" {
-				if err == nil {
-					t.Fatalf("wrong error\ngot : %v\nwant: %v", err, tt.wantErrMsg)
-				}
-				if err.Error() != tt.wantErrMsg {
-					t.Errorf("wrong error msg\ngot : %v\nwant: %v", err.Error(), tt.wantErrMsg)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("failed to read\nerr: %v", err)
 			}
@@ -799,133 +793,177 @@ func TestBusReadByPPU(t *testing.T) {
 }
 
 func TestBusWriteByPPU(t *testing.T) {
-	// 現状の振る舞い（実機と異なる）: ネームテーブル4面を独立に持つため、0x2400 以上のネームテーブル・属性テーブルは
-	// 実機（NROM の水平・垂直ミラーリング）とは別の場所に書き込まれる。該当するケースには (known bug) を付けている
 	tests := []struct {
-		name       string
-		addr       domain.Address
-		check      func(v *domain.VRAM) byte // 書いた値が入っているはずの場所を読む
-		wantErrMsg string
+		name      string
+		mirroring domain.Mirroring
+		chrRAM    bool // CHR-ROM のサイズが 0（CHR-RAM）
+		addr      domain.Address
+		readAddr  domain.Address // 書いた値が読めるはずのアドレス
+		data      byte           // 省略時は 0x2A
+		want      byte           // 省略時は data
 	}{
 		{
-			name:       "when write 0x0000 (pattern table 0), return read only error",
-			addr:       0x0000,
-			wantErrMsg: "PatternTable0(CHR-ROM) is read only; addr: 0x0",
+			// CHR-ROM への書き込みは何も起きない（CHR-ROM[0x0010] は 0x10 のまま）
+			name:     "when write 0x0010 (CHR-ROM), ignore it",
+			addr:     0x0010,
+			readAddr: 0x0010,
+			want:     0x10,
 		},
 		{
-			name:       "when write 0x1000 (pattern table 1), return read only error",
-			addr:       0x1000,
-			wantErrMsg: "PatternTable1(CHR-ROM) is read only; addr: 0x1000",
+			name:     "when write 0x1001 (CHR-ROM), ignore it",
+			addr:     0x1001,
+			readAddr: 0x1001,
+			want:     0x81, // パターンテーブル1 は最上位ビットが反転している
 		},
 		{
-			name:  "when write 0x2001 (name table 0), store to NameTable0[1]",
-			addr:  0x2001,
-			check: func(v *domain.VRAM) byte { return v.NameTable0[1] },
+			name:     "when write 0x1000 (CHR-RAM), store data",
+			chrRAM:   true,
+			addr:     0x1000,
+			readAddr: 0x1000,
 		},
 		{
-			name:  "when write 0x27C2 (attribute table 1), store to AttributeTable1[2] (known bug)",
-			addr:  0x27C2,
-			check: func(v *domain.VRAM) byte { return v.AttributeTable1[2] },
+			name:     "when write 0x2001 (name table 0), read it from 0x2001",
+			addr:     0x2001,
+			readAddr: 0x2001,
 		},
 		{
-			name:  "when write 0x2C03 (name table 3), store to NameTable3[3] (known bug)",
-			addr:  0x2C03,
-			check: func(v *domain.VRAM) byte { return v.NameTable3[3] },
+			name:      "when horizontal mirroring and write 0x27C2, read it from 0x23C2",
+			mirroring: domain.MirroringHorizontal,
+			addr:      0x27C2,
+			readAddr:  0x23C2,
 		},
 		{
-			name:  "when write 0x3401 (mirror of 0x2401), store to NameTable1[1] (known bug)",
-			addr:  0x3401,
-			check: func(v *domain.VRAM) byte { return v.NameTable1[1] },
+			name:      "when vertical mirroring and write 0x2C03, read it from 0x2403",
+			mirroring: domain.MirroringVertical,
+			addr:      0x2C03,
+			readAddr:  0x2403,
 		},
 		{
-			name:  "when write 0x3F00, store to BackgroundPalette[0][0]",
-			addr:  0x3F00,
-			check: func(v *domain.VRAM) byte { return v.BackgroundPalette[0][0] },
+			name:      "when vertical mirroring and write 0x3401 (mirror of 0x2401), read it from 0x2C01",
+			mirroring: domain.MirroringVertical,
+			addr:      0x3401,
+			readAddr:  0x2C01,
 		},
 		{
-			name:  "when write 0x3F00, also store to SpritePalette[0][0] (mirror of 0x3F10)",
-			addr:  0x3F00,
-			check: func(v *domain.VRAM) byte { return v.SpritePalette[0][0] },
+			name:     "when write 0x3F00, read it from 0x3F10 (mirror)",
+			addr:     0x3F00,
+			readAddr: 0x3F10,
 		},
 		{
-			name:  "when write 0x3F14, also store to BackgroundPalette[1][0] (mirror of 0x3F04)",
-			addr:  0x3F14,
-			check: func(v *domain.VRAM) byte { return v.BackgroundPalette[1][0] },
+			name:     "when write 0x3F14, read it from 0x3F04 (mirror)",
+			addr:     0x3F14,
+			readAddr: 0x3F04,
 		},
 		{
-			name:  "when write 0x3F33 (mirror of 0x3F13), store to SpritePalette[0][3]",
-			addr:  0x3F33,
-			check: func(v *domain.VRAM) byte { return v.SpritePalette[0][3] },
+			name:     "when write 0x3F33 (mirror of 0x3F13), read it from 0x3F13",
+			addr:     0x3F33,
+			readAddr: 0x3F13,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: アドレスを 14 ビットでマスクしない（スーパーマリオが落ちる原因）
-			name:       "when write 0xA654, return out of range error (known bug)",
-			addr:       0xA654,
-			wantErrMsg: "addr out of range; addr: 0xa654",
+			// パレットの値は 6 ビット
+			name:     "when write 0xFF to palette, read 0x3F",
+			addr:     0x3F01,
+			readAddr: 0x3F01,
+			data:     0xFF,
+			want:     0x3F,
+		},
+		{
+			// PPU のアドレスは 14 ビット。0xA654 は 0x2654
+			name:     "when write 0xA654, read it from 0x2654",
+			addr:     0xA654,
+			readAddr: 0x2654,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b, vram := newTestBus(0x4000, nil, nil, nil, nil)
-			var data byte = 0x2A
+			b, _ := newTestBus(0x4000, nil, nil, nil, nil)
+			b.mirroring = tt.mirroring
+			b.chrWritable = tt.chrRAM
+			data := tt.data
+			if data == 0 {
+				data = 0x2A
+			}
+			want := tt.want
+			if want == 0 {
+				want = data
+			}
 
 			err := b.WriteByPPU(tt.addr, data)
 
-			if tt.wantErrMsg != "" {
-				if err == nil {
-					t.Fatalf("wrong error\ngot : %v\nwant: %v", err, tt.wantErrMsg)
-				}
-				if err.Error() != tt.wantErrMsg {
-					t.Errorf("wrong error msg\ngot : %v\nwant: %v", err.Error(), tt.wantErrMsg)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("failed to write\nerr: %v", err)
 			}
-			if got := tt.check(vram); got != data {
-				t.Errorf("wrong data\ngot : %#v\nwant: %#v", got, data)
+			got, err := b.ReadByPPU(tt.readAddr)
+			if err != nil {
+				t.Fatalf("failed to read\nerr: %v", err)
+			}
+			if got != want {
+				t.Errorf("wrong data\ngot : %#v\nwant: %#v", got, want)
 			}
 		})
 	}
 }
 
-func TestBusGetPalette(t *testing.T) {
+func TestBusSetupCHRRAMAndMirroring(t *testing.T) {
 	tests := []struct {
-		name string
-		no   uint8
-		want func(v *domain.VRAM) *domain.Palette
+		name          string
+		chrSize       int
+		mirroring     domain.Mirroring
+		wantWritable  bool
+		wantMirroring domain.Mirroring
 	}{
-		{
-			name: "when no is 0, return BackgroundPalette[0]",
-			no:   0,
-			want: func(v *domain.VRAM) *domain.Palette { return &v.BackgroundPalette[0] },
-		},
-		{
-			name: "when no is 3, return BackgroundPalette[3]",
-			no:   3,
-			want: func(v *domain.VRAM) *domain.Palette { return &v.BackgroundPalette[3] },
-		},
-		{
-			name: "when no is 4, return SpritePalette[0]",
-			no:   4,
-			want: func(v *domain.VRAM) *domain.Palette { return &v.SpritePalette[0] },
-		},
-		{
-			name: "when no is 7, return SpritePalette[3]",
-			no:   7,
-			want: func(v *domain.VRAM) *domain.Palette { return &v.SpritePalette[3] },
-		},
+		{name: "when CHR-ROM is 8KB and vertical, CHR is read only and mirroring is vertical", chrSize: 0x2000, mirroring: domain.MirroringVertical, wantWritable: false, wantMirroring: domain.MirroringVertical},
+		{name: "when CHR-ROM is 0 (CHR-RAM), CHR is writable", chrSize: 0, mirroring: domain.MirroringHorizontal, wantWritable: true, wantMirroring: domain.MirroringHorizontal},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b, vram := newTestBus(0x4000, nil, nil, nil, nil)
-			got := b.GetPalette(tt.no)
-			want := tt.want(vram)
-			if got != want {
-				t.Errorf("wrong palette\ngot : %p\nwant: %p", got, want)
+			prg := make(domain.PRGROM, 0x4000)
+			chr := make(domain.CHRROM, tt.chrSize)
+			rom := &domain.ROM{
+				Header: &domain.INESHeader{PRGROMSize: 1, CHRROMSize: uint8(tt.chrSize / 0x2000), Mirroring: tt.mirroring},
+				Prgrom: &prg,
+				Chrrom: &chr,
+			}
+			b := NewBus().(*Bus)
+			b.Setup(rom, nil, nil, domain.NewVRAM(), nil, nil)
+
+			if b.chrWritable != tt.wantWritable || len(*b.charactorROM) != 0x2000 {
+				t.Errorf("wrong CHR\ngot : writable=%v size=%#x\nwant: writable=%v size=0x2000", b.chrWritable, len(*b.charactorROM), tt.wantWritable)
+			}
+			if b.mirroring != tt.wantMirroring {
+				t.Errorf("wrong mirroring\ngot : %v\nwant: %v", b.mirroring, tt.wantMirroring)
+			}
+		})
+	}
+}
+
+func TestBusOAMDMAStallCycles(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mPPU := mock_domain.NewMockPPU(ctrl)
+	mPPU.EXPECT().WriteRegisters(domain.Address(0x4014), byte(0x02)).Return(nil)
+	b, _ := newTestBus(0x4000, mPPU, nil, nil, nil)
+
+	tests := []struct {
+		name  string
+		write bool
+		want  int
+	}{
+		{name: "when OAMDMA is not written, stall cycles is 0", write: false, want: 0},
+		{name: "when write OAMDMA, stall cycles is 513", write: true, want: 513},
+		{name: "when stall cycles is taken, it becomes 0", write: false, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.write {
+				if err := b.WriteByCPU(0x4014, 0x02); err != nil {
+					t.Fatalf("failed to write\nerr: %v", err)
+				}
+			}
+			if got := b.TakeStallCycles(); got != tt.want {
+				t.Errorf("wrong stall cycles\ngot : %v\nwant: %v", got, tt.want)
 			}
 		})
 	}

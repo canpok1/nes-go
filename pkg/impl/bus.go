@@ -3,7 +3,6 @@ package impl
 import (
 	"fmt"
 	"nes-go/pkg/domain"
-	"nes-go/pkg/log"
 )
 
 // Bus ...
@@ -20,14 +19,16 @@ type Bus struct {
 	pad2 domain.Pad
 
 	charactorROM *domain.CHRROM
+	chrWritable  bool // CHR-RAM（iNES の CHR-ROM のサイズが 0）なら書き込める
 
-	vram *domain.VRAM
+	vram      *domain.VRAM
+	mirroring domain.Mirroring
 
+	stallCycles int // OAMDMA などで CPU が止まるサイクル数（CPU が TakeStallCycles で受け取る）
+
+	padStrobe     bool // $4016 の bit 0。1 のあいだは A ボタンの状態を返し続ける
 	pad1ReadCount int
 	pad2ReadCount int
-
-	pad1WriteBuf byte
-	pad2WriteBuf byte
 
 	setupped bool
 }
@@ -47,9 +48,6 @@ func NewBus() domain.Bus {
 		exrom: make([]byte, 0x1FE0),
 		exram: make([]byte, 0x2000),
 
-		pad1ReadCount: 0,
-		pad2ReadCount: 0,
-
 		setupped: false,
 	}
 }
@@ -58,6 +56,15 @@ func NewBus() domain.Bus {
 func (b *Bus) Setup(rom *domain.ROM, ppu domain.PPU, cpu domain.CPU, vram *domain.VRAM, pad1 domain.Pad, pad2 domain.Pad) {
 	b.programROM = rom.Prgrom
 	b.charactorROM = rom.Chrrom
+	if len(*b.charactorROM) == 0 {
+		// CHR-RAM: 8KB を用意して書き込めるようにする
+		chrRAM := domain.CHRROM(make([]byte, 0x2000))
+		b.charactorROM = &chrRAM
+		b.chrWritable = true
+	}
+	if rom.Header != nil {
+		b.mirroring = rom.Header.Mirroring
+	}
 	b.ppu = ppu
 	b.cpu = cpu
 	b.vram = vram
@@ -67,645 +74,279 @@ func (b *Bus) Setup(rom *domain.ROM, ppu domain.PPU, cpu domain.CPU, vram *domai
 	b.setupped = true
 }
 
-// ReadByCPU ...
-func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
-	var data byte
-	var err error
-	var target string
-	log.Trace("begin[addr=%#v] ...", addr)
-	defer func() {
-		if err != nil {
-			log.Warn("end[addr=%#v][%v] => %#v", addr, target, err)
-		} else {
-			log.Trace("end[addr=%#v][%v] => %#v", addr, target, data)
-		}
-	}()
-
+func (b *Bus) validate() error {
 	if b == nil {
-		err = fmt.Errorf("bus is nil")
-		return data, err
+		return fmt.Errorf("bus is nil")
 	}
 	if !b.setupped {
-		err = fmt.Errorf("bus setup is not completed")
-		return data, err
+		return fmt.Errorf("bus setup is not completed")
+	}
+	return nil
+}
+
+// ReadByCPU ...
+func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
+	if err := b.validate(); err != nil {
+		return 0, err
 	}
 
-	// 0x0000～0x07FF	0x0800	WRAM
-	if addr <= 0x07FF {
-		target = "WRAM"
-		data = b.wram[addr]
-		return data, err
-	}
-
-	// 0x0800～0x0FFF	-	WRAMのミラー1
-	if addr >= 0x0800 && addr <= 0x0FFF {
-		target = "WRAM Mirror 1"
-		data = b.wram[addr-0x0800]
-		return data, err
-	}
-
-	// 0x1000～0x17FF	-	WRAMのミラー2
-	if addr >= 0x1000 && addr <= 0x17FF {
-		target = "WRAM Mirror 2"
-		data = b.wram[addr-0x1000]
-		return data, err
-	}
-
-	// 0x1800～0x1FFF	-	WRAMのミラー3
-	if addr >= 0x1800 && addr <= 0x1FFF {
-		target = "WRAM Mirror 3"
-		data = b.wram[addr-0x1800]
-		return data, err
-	}
-
-	// 0x2000～0x2007	0x0008	PPU レジスタ
-	if addr >= 0x2000 && addr <= 0x2007 {
-		target = "PPU Register"
-		if data, err = b.ppu.ReadRegisters(addr); err != nil {
-			err = fmt.Errorf(": %w", err)
+	// 0x2000～0x3FFF	PPU レジスタ（8バイトごとのミラー）
+	if addr >= 0x2000 && addr <= 0x3FFF {
+		data, err := b.ppu.ReadRegisters(addr)
+		if err != nil {
+			return data, fmt.Errorf(": %w", err)
 		}
-		return data, err
-	}
-
-	// 0x2008～0x3FFF	-	PPUレジスタのミラー
-	if addr >= 0x2008 && addr <= 0x3FFF {
-		target = "PPU Register Mirror"
-		if data, err = b.ppu.ReadRegisters(addr); err != nil {
-			err = fmt.Errorf(": %w", err)
-		}
-		return data, err
+		return data, nil
 	}
 
 	// 0x4016 PAD1
 	if addr == 0x4016 {
-		var pressed bool
-		switch b.pad1ReadCount {
-		case 0:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeA)
-		case 1:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeB)
-		case 2:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeSelect)
-		case 3:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeStart)
-		case 4:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeUp)
-		case 5:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeDown)
-		case 6:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeLeft)
-		case 7:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeRight)
-		}
-
-		if pressed {
-			data = 1
-		} else {
-			data = 0
-		}
-
-		if b.pad1ReadCount < 8 {
-			b.pad1ReadCount = b.pad1ReadCount + 1
-		}
-		return data, nil
+		return b.readPad(b.pad1, &b.pad1ReadCount, true), nil
 	}
 	// 0x4017 PAD2
 	if addr == 0x4017 {
-		var pressed bool
-		switch b.pad2ReadCount {
-		case 0:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeA)
-		case 1:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeB)
-		case 2:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeSelect)
-		case 3:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeStart)
-		case 4:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeUp)
-		case 5:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeDown)
-		case 6:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeLeft)
-		case 7:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeRight)
-		}
+		return b.readPad(b.pad2, &b.pad2ReadCount, true), nil
+	}
 
-		if pressed {
-			data = 1
-		} else {
-			data = 0
-		}
+	return b.readMemory(addr)
+}
 
-		if b.pad2ReadCount < 8 {
-			b.pad2ReadCount = b.pad2ReadCount + 1
-		}
-		return data, nil
+// readMemory ... PPU レジスタ・パッド以外の CPU のアドレス空間を読む（読んでも状態が変わらない領域）
+func (b *Bus) readMemory(addr domain.Address) (byte, error) {
+	// 0x0000～0x1FFF	WRAM（0x0800 バイトのミラー）
+	if addr <= 0x1FFF {
+		return b.wram[addr&0x07FF], nil
 	}
 
 	// 0x4000～0x401F	0x0020	APU I/O、PAD
 	if addr >= 0x4000 && addr <= 0x401F {
-		target = "APU I/O, PAD"
-		data = b.io[addr-0x4000]
-		return data, err
+		return b.io[addr-0x4000], nil
 	}
 
 	// 0x4020～0x5FFF	0x1FE0	拡張ROM
 	if addr >= 0x4020 && addr <= 0x5FFF {
-		target = "EX ROM"
-		data = b.exrom[addr-0x4020]
-		return data, err
+		return b.exrom[addr-0x4020], nil
 	}
 
 	// 0x6000～0x7FFF	0x2000	拡張RAM
 	if addr >= 0x6000 && addr <= 0x7FFF {
-		target = "EX RAM"
-		data = b.exram[addr-0x6000]
-		return data, err
+		return b.exram[addr-0x6000], nil
 	}
 
-	// 0x8000～0xBFFF	0x4000	PRG-ROM
-	if addr >= 0x8000 && addr <= 0xBFFF {
-		target = "PRG-ROM"
-		r := *b.programROM
-		data = r[addr-0x8000]
-		return data, err
-	}
-	// 0xC000～0xFFFF	0x4000	PRG-ROM
-	if addr >= 0xC000 {
-		target = "PRG-ROM"
+	// 0x8000～0xFFFF	PRG-ROM（16KB なら 0xC000〜 は 0x8000〜 のミラー）
+	if addr >= 0x8000 {
 		r := *b.programROM
 		if len(r) <= 0x4000 {
-			data = r[addr-0xC000]
-		} else {
-			data = r[addr-0x8000]
+			return r[(addr-0x8000)&0x3FFF], nil
 		}
-		return data, err
+		return r[addr-0x8000], nil
 	}
 
 	return 0, fmt.Errorf("addr out of range; addr: %#v", addr)
 }
 
+// readPad ... 標準コントローラの読み出し。A, B, Select, Start, 上, 下, 左, 右 の順に1ビットずつ返し、8回のあとは 1 を返す
+func (b *Bus) readPad(pad domain.Pad, count *int, advance bool) byte {
+	if b.padStrobe {
+		// ストローブ中は A ボタンの状態を返し続ける
+		if pad.IsPressed(domain.ButtonTypeA) {
+			return 1
+		}
+		return 0
+	}
+
+	if *count >= len(domain.ButtonList) {
+		return 1
+	}
+
+	var data byte
+	if pad.IsPressed(domain.ButtonList[*count]) {
+		data = 1
+	}
+	if advance {
+		*count++
+	}
+	return data
+}
+
 // WriteByCPU ...
 func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
-	var err error
-	var target string
-	log.Trace("begin[addr=%#v] (<=%#v) ...", addr, data)
-	defer func() {
-		if err != nil {
-			log.Warn("end[addr=%#v][%v] => %#v", addr, target, err)
-		} else {
-			log.Trace("end[addr=%#v][%v] <= %#v", addr, target, data)
-		}
-	}()
-
-	if b == nil {
-		err = fmt.Errorf("bus is nil")
-		return err
-	}
-	if !b.setupped {
-		err = fmt.Errorf("bus setup is not completed")
+	if err := b.validate(); err != nil {
 		return err
 	}
 
-	// 0x0000～0x07FF	0x0800	WRAM
-	if addr <= 0x07FF {
-		target = "WRAM"
-		b.wram[addr] = data
+	// 0x0000～0x1FFF	WRAM（0x0800 バイトのミラー）
+	if addr <= 0x1FFF {
+		b.wram[addr&0x07FF] = data
 		return nil
 	}
 
-	// 0x0800～0x1FFF	-	WRAMのミラー
-	if addr >= 0x0800 && addr <= 0x1FFF {
-		target = "WRAM Mirror"
-		index := (addr - 0x0800) & 0x17FF
-		b.wram[index] = data
+	// 0x2000～0x3FFF	PPU レジスタ（8バイトごとのミラー）
+	if addr >= 0x2000 && addr <= 0x3FFF {
+		if err := b.ppu.WriteRegisters(addr, data); err != nil {
+			return fmt.Errorf(": %w", err)
+		}
 		return nil
 	}
 
-	// 0x2000～0x2007	0x0008	PPU レジスタ
-	if addr >= 0x2000 && addr <= 0x2007 {
-		target = "PPU Register"
-		err = b.ppu.WriteRegisters(addr, data)
-		if err != nil {
-			err = fmt.Errorf(": %w", err)
-		}
-		return err
-	}
-
-	// 0x2008～0x3FFF	-	PPUレジスタのミラー
-	if addr >= 0x2008 && addr <= 0x3FFF {
-		target = "PPU Register Mirror"
-		err = b.ppu.WriteRegisters(addr, data)
-		if err != nil {
-			err = fmt.Errorf(": %w", err)
-		}
-		return err
-	}
-
-	// 0x4014 OAMDMA
+	// 0x4014 OAMDMA。転送の間 CPU は止まる（停止 1 + 読み書き 256 回ずつ。奇数サイクルで書いたときの 1 サイクルの待ちは数えない）
 	if addr == 0x4014 {
-		target = "OAMDMA"
-		err = b.ppu.WriteRegisters(addr, data)
-		if err != nil {
-			err = fmt.Errorf(": %w", err)
+		if err := b.ppu.WriteRegisters(addr, data); err != nil {
+			return fmt.Errorf(": %w", err)
 		}
-		return err
-	}
-
-	// 0x4016 PAD1
-	if addr == 0x4016 {
-		if b.pad1WriteBuf == 0x01 && data == 0x00 {
-			b.pad1ReadCount = 0
-		}
-		b.pad1WriteBuf = data
+		b.stallCycles += 513
 		return nil
 	}
 
-	// 0x4017 PAD2
-	if addr == 0x4017 {
-		if b.pad2WriteBuf == 0x01 && data == 0x00 {
+	// 0x4016 コントローラのストローブ（両方のコントローラに効く）
+	if addr == 0x4016 {
+		b.padStrobe = (data & 0x01) == 0x01
+		if b.padStrobe {
+			b.pad1ReadCount = 0
 			b.pad2ReadCount = 0
 		}
-		b.pad2WriteBuf = data
-		return nil
-	}
-
-	// 0x4000～0x401F	0x0020	APU I/O、PAD
-	if addr >= 0x4000 && addr <= 0x401F {
-		target = "APU I/O, PAD"
 		b.io[addr-0x4000] = data
 		return nil
 	}
 
-	// 0x4020～0x5FFF	0x1FE0	拡張ROM
+	// 0x4000～0x401F	0x0020	APU I/O（0x4017 は APU のフレームカウンタ）
 	if addr >= 0x4000 && addr <= 0x401F {
-		return fmt.Errorf("cannot write EX ROM; addr: %#v", addr)
+		b.io[addr-0x4000] = data
+		return nil
+	}
+
+	// 0x4020～0x5FFF	拡張ROM。マッパー0 には何もつながっていないので無視する
+	if addr >= 0x4020 && addr <= 0x5FFF {
+		return nil
 	}
 
 	// 0x6000～0x7FFF	0x2000	拡張RAM
 	if addr >= 0x6000 && addr <= 0x7FFF {
-		target = "EX RAM"
 		b.exram[addr-0x6000] = data
 		return nil
 	}
 
-	// 0x8000～0xBFFF	0x4000	PRG-ROM
-	// 0xC000～0xFFFF	0x4000	PRG-ROM
+	// 0x8000～0xFFFF	PRG-ROM
+	// マッパー0 では書き込んでも何も起きないので無視する
 	if addr >= 0x8000 {
-		return fmt.Errorf("cannot write PRG-ROM; addr: %#v", addr)
+		return nil
 	}
 
 	return fmt.Errorf("addr out of range; addr: %#v", addr)
 }
 
-// ReadByPPU ...
-func (b *Bus) ReadByPPU(addr domain.Address) (data byte, err error) {
-	var target string
-	log.Trace("begin[addr=%#v] ...", addr)
-	defer func() {
-		if err != nil {
-			log.Warn("end[addr=%#v][%v] => %#v", addr, target, err)
-		} else {
-			log.Trace("end[addr=%#v][%v] => %#v", addr, target, data)
-		}
-	}()
-
-	if b == nil {
-		err = fmt.Errorf("bus is nil")
-		return data, err
-	}
-	if !b.setupped {
-		err = fmt.Errorf("bus setup is not completed")
-		return data, err
+// nameTable ... ネームテーブルのアドレス（0x2000〜0x2FFF）から、ミラーリングを考えた実体のネームテーブル・属性テーブルと index を返す
+func (b *Bus) nameTable(addr domain.Address) ([]byte, int) {
+	offset := uint16(addr) & 0x0FFF
+	table := offset >> 10 // 0〜3
+	switch b.mirroring {
+	case domain.MirroringHorizontal:
+		table = table >> 1 // $2000=$2400、$2800=$2C00
+	case domain.MirroringVertical:
+		table = table & 0x01 // $2000=$2800、$2400=$2C00
 	}
 
-	addrTmp := addr
-	// 0x3000～0x3EFF	-	0x2000-0x2EFFのミラー
-	if addr >= 0x3000 && addr <= 0x3EFF {
-		var l uint16 = 0x2EFF - 0x2000
-		addrTmp = domain.Address(0x2000 + ((uint16(addr) - 0x3000) % l))
-	}
-	// 0x3F20～0x3FFF	-	0x3F00-0x3F1Fのミラー
-	if addr >= 0x3F20 && addr <= 0x3FFF {
-		var l uint16 = 0x3F1F - 0x3F00
-		addrTmp = domain.Address(0x3F00 + ((uint16(addr) - 0x3F20) % l))
+	index := int(offset & 0x03FF)
+	attr := index >= 0x03C0
+	if attr {
+		index -= 0x03C0
 	}
 
-	// 0x0000～0x0FFF	0x1000	パターンテーブル0
-	if addrTmp <= 0x0FFF {
-		data = (*b.charactorROM)[addrTmp]
-		target = "PatternTable0"
-		return
+	switch {
+	case table == 0 && !attr:
+		return b.vram.NameTable0, index
+	case table == 0:
+		return b.vram.AttributeTable0, index
+	case table == 1 && !attr:
+		return b.vram.NameTable1, index
+	case table == 1:
+		return b.vram.AttributeTable1, index
+	case table == 2 && !attr:
+		return b.vram.NameTable2, index
+	case table == 2:
+		return b.vram.AttributeTable2, index
+	case !attr:
+		return b.vram.NameTable3, index
+	default:
+		return b.vram.AttributeTable3, index
 	}
-
-	// 0x1000～0x1FFF	0x1000	パターンテーブル1
-	if addrTmp >= 0x1000 && addrTmp <= 0x1FFF {
-		data = (*b.charactorROM)[addrTmp]
-		target = "PatternTable1"
-		return
-	}
-
-	// 0x2000～0x23BF	0x03C0	ネームテーブル0
-	if addrTmp >= 0x2000 && addrTmp <= 0x23BF {
-		data = b.vram.NameTable0[addrTmp-0x2000]
-		target = "NameTable0"
-		return
-	}
-
-	// 0x23C0～0x23FF	0x0040	属性テーブル0
-	if addrTmp >= 0x23C0 && addrTmp <= 0x23FF {
-		data = b.vram.AttributeTable0[addrTmp-0x23C0]
-		target = "AttributeTable0"
-		return
-	}
-
-	// 0x2400～0x27BF	0x03C0	ネームテーブル1
-	if addrTmp >= 0x2400 && addrTmp <= 0x27BF {
-		data = b.vram.NameTable1[addrTmp-0x2400]
-		target = "NameTable1"
-		return
-	}
-
-	// 0x27C0～0x27FF	0x0040	属性テーブル1
-	if addrTmp >= 0x27C0 && addrTmp <= 0x27FF {
-		data = b.vram.AttributeTable1[addrTmp-0x27C0]
-		target = "AttributeTable1"
-		return
-	}
-
-	// 0x2800～0x2BBF	0x03C0	ネームテーブル2
-	if addrTmp >= 0x2800 && addrTmp <= 0x2BBF {
-		data = b.vram.NameTable2[addrTmp-0x2800]
-		target = "NameTable2"
-		return
-	}
-
-	// 0x2BC0～0x2BFF	0x0040	属性テーブル2
-	if addrTmp >= 0x2BC0 && addrTmp <= 0x2BFF {
-		data = b.vram.AttributeTable2[addrTmp-0x2BC0]
-		target = "AttributeTable2"
-		return
-	}
-
-	// 0x2C00～0x2FBF	0x03C0	ネームテーブル3
-	if addrTmp >= 0x2C00 && addrTmp <= 0x2FBF {
-		data = b.vram.NameTable3[addrTmp-0x2C00]
-		target = "NameTable3"
-		return
-	}
-
-	// 0x2FC0～0x2FFF	0x0040	属性テーブル3
-	if addrTmp >= 0x2FC0 && addrTmp <= 0x2FFF {
-		data = b.vram.AttributeTable3[addrTmp-0x2FC0]
-		target = "AttributeTable3"
-		return
-	}
-
-	// 0x3F00～0x3F0F	0x0010	バックグラウンドパレット
-	if addrTmp >= 0x3F00 && addrTmp <= 0x3F0F {
-		pIdx := (addrTmp - 0x3F00) / 4
-		bitIdx := (addrTmp - 0x3F00) % 4
-		data = b.vram.BackgroundPalette[pIdx][bitIdx]
-		target = "BackgroundPalette"
-		return
-	}
-	// 0x3F10～0x3F1F	0x0010	スプライトパレット
-	if addrTmp >= 0x3F10 && addrTmp <= 0x3F1F {
-		pIdx := (addrTmp - 0x3F10) / 4
-		bitIdx := (addrTmp - 0x3F10) % 4
-		data = b.vram.SpritePalette[pIdx][bitIdx]
-		target = "SpritePalette"
-		return
-	}
-
-	err = fmt.Errorf("addr out of range; addr: %#v", addr)
-	return
 }
 
-// WriteByPPU ...
-func (b *Bus) WriteByPPU(addr domain.Address, data byte) (err error) {
-	var target string
-	log.Trace("begin[addr=%#v] (<=%#v)...", addr, data)
-	defer func() {
-		if err != nil {
-			log.Warn("end[addr=%#v][%v] => %#v", addr, target, err)
-		} else {
-			log.Trace("end[addr=%#v][%v] <= %#v", addr, target, data)
-		}
-	}()
+// palette ... パレットのアドレス（0x3F00〜0x3FFF）から、パレットと index を返す。
+// 0x3F10・0x3F14・0x3F18・0x3F1C は 0x3F00・0x3F04・0x3F08・0x3F0C のミラー
+func (b *Bus) palette(addr domain.Address) (domain.Palette, int) {
+	offset := uint16(addr) & 0x001F
+	if offset&0x13 == 0x10 {
+		offset &= 0x000F
+	}
+	pIdx := (offset & 0x000F) / 4
+	bitIdx := int(offset % 4)
+	if offset < 0x10 {
+		return b.vram.BackgroundPalette[pIdx], bitIdx
+	}
+	return b.vram.SpritePalette[pIdx], bitIdx
+}
 
-	if b == nil {
-		err = fmt.Errorf("bus is nil")
+// ReadByPPU ... PPU のアドレス空間（14 ビット）を読む
+func (b *Bus) ReadByPPU(addr domain.Address) (byte, error) {
+	if err := b.validate(); err != nil {
+		return 0, err
+	}
+
+	addr = addr & 0x3FFF
+
+	// 0x0000～0x1FFF	パターンテーブル
+	if addr <= 0x1FFF {
+		return (*b.charactorROM)[addr], nil
+	}
+
+	// 0x2000～0x3EFF	ネームテーブル・属性テーブル（0x3000〜0x3EFF は 0x2000〜0x2EFF のミラー）
+	if addr <= 0x3EFF {
+		tbl, idx := b.nameTable(addr)
+		return tbl[idx], nil
+	}
+
+	// 0x3F00～0x3FFF	パレット（0x3F20〜は 0x3F00〜0x3F1F のミラー）
+	p, idx := b.palette(addr)
+	return p[idx], nil
+}
+
+// WriteByPPU ... PPU のアドレス空間（14 ビット）に書く
+func (b *Bus) WriteByPPU(addr domain.Address, data byte) error {
+	if err := b.validate(); err != nil {
 		return err
 	}
-	if !b.setupped {
-		err = fmt.Errorf("bus setup is not completed")
-		return err
-	}
-	addrTmp := addr
-	// 0x3000～0x3EFF	-	0x2000-0x2EFFのミラー
-	if addr >= 0x3000 && addr <= 0x3EFF {
-		var l uint16 = 0x2EFF - 0x2000
-		addrTmp = domain.Address(0x2000 + ((uint16(addr) - 0x3000) % l))
-	}
-	// 0x3F20～0x3FFF	-	0x3F00-0x3F1Fのミラー
-	if addr >= 0x3F20 && addr <= 0x3FFF {
-		var l uint16 = 0x3F1F - 0x3F00
-		addrTmp = domain.Address(0x3F00 + ((uint16(addr) - 0x3F20) % l))
-	}
 
-	// 0x0000～0x0FFF	0x1000	パターンテーブル0
-	if addrTmp <= 0x0FFF {
-		err = fmt.Errorf("PatternTable0(CHR-ROM) is read only; addr: %#v", addr)
-		target = "PatternTable0"
-		return
-	}
+	addr = addr & 0x3FFF
 
-	// 0x1000～0x1FFF	0x1000	パターンテーブル1
-	if addrTmp >= 0x1000 && addrTmp <= 0x1FFF {
-		err = fmt.Errorf("PatternTable1(CHR-ROM) is read only; addr: %#v", addr)
-		target = "PatternTable1"
-		return
-	}
-
-	// 0x2000～0x23BF	0x03C0	ネームテーブル0
-	if addrTmp >= 0x2000 && addrTmp <= 0x23BF {
-		b.vram.NameTable0[addrTmp-0x2000] = data
-		target = "NameTable0"
-		return
-	}
-
-	// 0x23C0～0x23FF	0x0040	属性テーブル0
-	if addrTmp >= 0x23C0 && addrTmp <= 0x23FF {
-		b.vram.AttributeTable0[addrTmp-0x23C0] = data
-		target = "AttributeTable0"
-		return
-	}
-
-	// 0x2400～0x27BF	0x03C0	ネームテーブル1
-	if addrTmp >= 0x2400 && addrTmp <= 0x27BF {
-		b.vram.NameTable1[addrTmp-0x2400] = data
-		target = "NameTable1"
-		return
-	}
-
-	// 0x27C0～0x27FF	0x0040	属性テーブル1
-	if addrTmp >= 0x27C0 && addrTmp <= 0x27FF {
-		b.vram.AttributeTable1[addrTmp-0x27C0] = data
-		target = "AttributeTable1"
-		return
-	}
-
-	// 0x2800～0x2BBF	0x03C0	ネームテーブル2
-	if addrTmp >= 0x2800 && addrTmp <= 0x2BBF {
-		b.vram.NameTable2[addrTmp-0x2800] = data
-		target = "NameTable2"
-		return
-	}
-
-	// 0x2BC0～0x2BFF	0x0040	属性テーブル2
-	if addrTmp >= 0x2BC0 && addrTmp <= 0x2BFF {
-		b.vram.AttributeTable2[addrTmp-0x2BC0] = data
-		target = "AttributeTable2"
-		return
-	}
-
-	// 0x2C00～0x2FBF	0x03C0	ネームテーブル3
-	if addrTmp >= 0x2C00 && addrTmp <= 0x2FBF {
-		b.vram.NameTable3[addrTmp-0x2C00] = data
-		target = "NameTable3"
-		return
-	}
-
-	// 0x2FC0～0x2FFF	0x0040	属性テーブル3
-	if addrTmp >= 0x2FC0 && addrTmp <= 0x2FFF {
-		b.vram.AttributeTable3[addrTmp-0x2FC0] = data
-		target = "AttributeTable3"
-		return
-	}
-
-	// 0x3F00～0x3F0F	0x0010	バックグラウンドパレット
-	if addrTmp >= 0x3F00 && addrTmp <= 0x3F0F {
-		pIdx := (addrTmp - 0x3F00) / 4
-		bitIdx := (addrTmp - 0x3F00) % 4
-		b.vram.BackgroundPalette[pIdx][bitIdx] = data
-
-		if bitIdx == 0 {
-			b.vram.SpritePalette[pIdx][bitIdx] = data
+	// 0x0000～0x1FFF	パターンテーブル
+	if addr <= 0x1FFF {
+		// CHR-ROM への書き込みは何も起きないので無視する
+		if !b.chrWritable {
+			return nil
 		}
-
-		target = "BackgroundPalette"
-		return
-	}
-	// 0x3F10～0x3F1F	0x0010	スプライトパレット
-	if addrTmp >= 0x3F10 && addrTmp <= 0x3F1F {
-		pIdx := (addrTmp - 0x3F10) / 4
-		bitIdx := (addrTmp - 0x3F10) % 4
-		b.vram.SpritePalette[pIdx][bitIdx] = data
-
-		if bitIdx == 0 {
-			b.vram.BackgroundPalette[pIdx][bitIdx] = data
-		}
-
-		target = "SpritePalette"
-		return
+		(*b.charactorROM)[addr] = data
+		return nil
 	}
 
-	err = fmt.Errorf("addr out of range; addr: %#v", addr)
-	return
+	// 0x2000～0x3EFF	ネームテーブル・属性テーブル
+	if addr <= 0x3EFF {
+		tbl, idx := b.nameTable(addr)
+		tbl[idx] = data
+		return nil
+	}
+
+	// 0x3F00～0x3FFF	パレット
+	p, idx := b.palette(addr)
+	p[idx] = data & 0x3F
+	return nil
 }
 
-// GetTileNo ...
-func (b *Bus) GetTileNo(nameTblIdx uint8, p domain.NameTablePoint) (no uint8, err error) {
-	log.Trace("begin[%#v] ...", p)
-	defer func() {
-		if err != nil {
-			log.Warn("end[%#v] => %#v", p, err)
-		} else {
-			log.Trace("end[%#v] => %#v", p, no)
-		}
-	}()
-
-	if err = p.Validate(); err != nil {
-		return
-	}
-
-	switch nameTblIdx {
-	case 0:
-		no = b.vram.NameTable0[p.ToIndex()]
-	case 1:
-		no = b.vram.NameTable1[p.ToIndex()]
-	case 2:
-		no = b.vram.NameTable2[p.ToIndex()]
-	case 3:
-		no = b.vram.NameTable3[p.ToIndex()]
-	}
-
-	return
-}
-
-// GetTilePattern ...
-func (b *Bus) GetTilePattern(patternTblIdx, no uint8) *domain.TilePattern {
-	return b.charactorROM.GetTilePattern(patternTblIdx, no)
-}
-
-// GetAttribute ...
-func (b *Bus) GetAttribute(tableIndex uint8, p domain.NameTablePoint) (attribute byte, err error) {
-	log.Trace("begin[%v][%#v] ...", tableIndex, p)
-	defer func() {
-		if err != nil {
-			log.Warn("end[%v][%#v] => %#v", tableIndex, p, err)
-		} else {
-			log.Trace("end[%v][%#v] => %#v", tableIndex, p, attribute)
-		}
-	}()
-
-	err = p.Validate()
-	if err != nil {
-		return
-	}
-
-	var tbl []byte
-	switch tableIndex {
-	case 0:
-		tbl = b.vram.AttributeTable0
-	case 1:
-		tbl = b.vram.AttributeTable1
-	case 2:
-		tbl = b.vram.AttributeTable2
-	case 3:
-		tbl = b.vram.AttributeTable3
-	}
-
-	attribute = tbl[p.ToAttributeTableIndex()]
-	return
-}
-
-// GetPaletteNo ...
-func (b *Bus) GetPaletteNo(p domain.NameTablePoint, attribute byte) (no uint8, err error) {
-	log.Trace("begin[%#v][%#v] ...", p, attribute)
-	defer func() {
-		if err != nil {
-			log.Warn("end[%#v][%#v] => %#v", p, attribute, err)
-		} else {
-			log.Trace("end[%#v][%#v] => %#v", p, attribute, no)
-		}
-	}()
-
-	attributeIndex := p.ToAttributeIndex()
-	no = (attribute & (0x03 << attributeIndex)) >> attributeIndex
-
-	return
-}
-
-// GetPalette ...
-func (b *Bus) GetPalette(no uint8) *domain.Palette {
-	index := no & 0x03
-	if (no & 0x0C) == 0 {
-		return &b.vram.BackgroundPalette[index]
-	}
-	return &b.vram.SpritePalette[index]
+// TakeStallCycles ... OAMDMA などで CPU が止まるサイクル数を返し、0 に戻す
+func (b *Bus) TakeStallCycles() int {
+	c := b.stallCycles
+	b.stallCycles = 0
+	return c
 }
 
 // SendNMI ...
@@ -713,177 +354,25 @@ func (b *Bus) SendNMI(active bool) {
 	b.cpu.ReceiveNMI(active)
 }
 
-// ReadByRecorder ...
+// ReadByRecorder ... 実行ログ用の読み出し。読んでも状態が変わらない（PPU レジスタは 0、パッドは次に返す値）
 func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
-	var data byte
-	var err error
-	var target string
-	log.Trace("begin[addr=%#v] ...", addr)
-	defer func() {
-		if err != nil {
-			log.Warn("end[addr=%#v][%v] => %#v", addr, target, err)
-		} else {
-			log.Trace("end[addr=%#v][%v] => %#v", addr, target, data)
-		}
-	}()
-
-	if b == nil {
-		err = fmt.Errorf("bus is nil")
-		return data, err
-	}
-	if !b.setupped {
-		err = fmt.Errorf("bus setup is not completed")
-		return data, err
+	if err := b.validate(); err != nil {
+		return 0, err
 	}
 
-	// 0x0000～0x07FF	0x0800	WRAM
-	if addr <= 0x07FF {
-		target = "WRAM"
-		data = b.wram[addr]
-		return data, err
-	}
-
-	// 0x0800～0x0FFF	-	WRAMのミラー1
-	if addr >= 0x0800 && addr <= 0x0FFF {
-		target = "WRAM Mirror 1"
-		data = b.wram[addr-0x0800]
-		return data, err
-	}
-
-	// 0x1000～0x17FF	-	WRAMのミラー2
-	if addr >= 0x1000 && addr <= 0x17FF {
-		target = "WRAM Mirror 2"
-		data = b.wram[addr-0x1000]
-		return data, err
-	}
-
-	// 0x1800～0x1FFF	-	WRAMのミラー3
-	if addr >= 0x1800 && addr <= 0x1FFF {
-		target = "WRAM Mirror 3"
-		data = b.wram[addr-0x1800]
-		return data, err
-	}
-
-	// 0x2000～0x2007	0x0008	PPU レジスタ
-	if addr >= 0x2000 && addr <= 0x2007 {
-		target = "PPU Register"
-		// TODO 実装
-		// if data, err = b.ppu.ReadRegisters(addr); err != nil {
-		// 	err = fmt.Errorf(": %w", err)
-		// }
-		return data, err
-	}
-
-	// 0x2008～0x3FFF	-	PPUレジスタのミラー
-	if addr >= 0x2008 && addr <= 0x3FFF {
-		target = "PPU Register Mirror"
-		// TODO 実装
-		// if data, err = b.ppu.ReadRegisters(addr); err != nil {
-		// 	err = fmt.Errorf(": %w", err)
-		// }
-		return data, err
+	// 0x2000～0x3FFF	PPU レジスタ（読むと状態が変わるので読まない）
+	if addr >= 0x2000 && addr <= 0x3FFF {
+		return 0, nil
 	}
 
 	// 0x4016 PAD1
 	if addr == 0x4016 {
-		var pressed bool
-		switch b.pad1ReadCount {
-		case 0:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeA)
-		case 1:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeB)
-		case 2:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeSelect)
-		case 3:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeStart)
-		case 4:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeUp)
-		case 5:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeDown)
-		case 6:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeLeft)
-		case 7:
-			pressed = b.pad1.IsPressed(domain.ButtonTypeRight)
-		}
-
-		if pressed {
-			data = 1
-		} else {
-			data = 0
-		}
-
-		return data, nil
+		return b.readPad(b.pad1, &b.pad1ReadCount, false), nil
 	}
 	// 0x4017 PAD2
 	if addr == 0x4017 {
-		var pressed bool
-		switch b.pad2ReadCount {
-		case 0:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeA)
-		case 1:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeB)
-		case 2:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeSelect)
-		case 3:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeStart)
-		case 4:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeUp)
-		case 5:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeDown)
-		case 6:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeLeft)
-		case 7:
-			pressed = b.pad2.IsPressed(domain.ButtonTypeRight)
-		}
-
-		if pressed {
-			data = 1
-		} else {
-			data = 0
-		}
-
-		return data, nil
+		return b.readPad(b.pad2, &b.pad2ReadCount, false), nil
 	}
 
-	// 0x4000～0x401F	0x0020	APU I/O、PAD
-	if addr >= 0x4000 && addr <= 0x401F {
-		target = "APU I/O, PAD"
-		data = b.io[addr-0x4000]
-		return data, err
-	}
-
-	// 0x4020～0x5FFF	0x1FE0	拡張ROM
-	if addr >= 0x4020 && addr <= 0x5FFF {
-		target = "EX ROM"
-		data = b.exrom[addr-0x4020]
-		return data, err
-	}
-
-	// 0x6000～0x7FFF	0x2000	拡張RAM
-	if addr >= 0x6000 && addr <= 0x7FFF {
-		target = "EX RAM"
-		data = b.exram[addr-0x6000]
-		return data, err
-	}
-
-	// 0x8000～0xBFFF	0x4000	PRG-ROM
-	if addr >= 0x8000 && addr <= 0xBFFF {
-		target = "PRG-ROM"
-		r := *b.programROM
-		data = r[addr-0x8000]
-		return data, err
-	}
-	// 0xC000～0xFFFF	0x4000	PRG-ROM
-	if addr >= 0xC000 {
-		target = "PRG-ROM"
-		r := *b.programROM
-		if len(r) <= 0x4000 {
-			data = r[addr-0xC000]
-		} else {
-			data = r[addr-0x8000]
-		}
-		return data, err
-	}
-
-	return 0, fmt.Errorf("addr out of range; addr: %#v", addr)
+	return b.readMemory(addr)
 }

@@ -12,6 +12,7 @@ import (
 	"nes-go/pkg/log"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,20 @@ func run() error {
 	shotEvery := flag.Int("shot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
 	out := flag.String("out", ".", "PNG の保存先ディレクトリ")
 	watch := flag.String("watch", "", "PNG を保存するときに値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
+	cpuprofile := flag.String("cpuprofile", "", "CPU プロファイルの出力先（性能の調査用）")
 	flag.Parse()
+
+	if *cpuprofile != "" {
+		f, err := os.Create(*cpuprofile)
+		if err != nil {
+			return fmt.Errorf("failed to create cpu profile: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		if err := pprof.StartCPUProfile(f); err != nil {
+			return fmt.Errorf("failed to start cpu profile: %w", err)
+		}
+		defer pprof.StopCPUProfile()
+	}
 
 	log.SetOutput(os.Stdout)
 	log.SetLogLevel(log.LevelInfo)

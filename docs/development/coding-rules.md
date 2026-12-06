@@ -42,6 +42,7 @@ if err != nil {
 | `log.Fatal` | 定義はあるが、現行コードでは使われていない |
 
 - 引数は printf 形式（`log.Trace("begin[%#x][%v][%v][%#v] ...", pc, mne, mode, op)`）
+- 1命令ごとに呼ばれる場所のログや、引数を作るのが重いログ（`Recorder.String()` など）は `if log.IsEnabled(log.LevelTrace) { ... }` で囲む。ログを出さないときも引数の評価と書式化が走り、エミュレータが遅くなるため
 - レベル・レベル表示・タイムスタンプの有無は `log.SetLogLevel` などで切り替える。`cmd/*/main.go` 冒頭の定数で設定している
 
 ## 命名・コメント
@@ -83,7 +84,9 @@ func (c *ADC) Execute(op []byte) (cycle int, err error) {
 	mode := c.ocp.AddressingMode
 	cycle = c.ocp.Cycle
 
-	log.Trace("begin[%#x][%v][%v][%#v] ...", c.registers.PC, mne, mode, op)
+	if log.IsEnabled(log.LevelTrace) {
+		log.Trace("begin[%#x][%v][%v][%#v] ...", c.registers.PC, mne, mode, op)
+	}
 
 	c.recorder.Mnemonic = mne
 	c.recorder.Documented = c.ocp.Documented
@@ -92,7 +95,7 @@ func (c *ADC) Execute(op []byte) (cycle int, err error) {
 	defer func() {
 		if err != nil {
 			log.Warn("end[%v][%v][%#v] => %v", mne, mode, op, err)
-		} else {
+		} else if log.IsEnabled(log.LevelTrace) {
 			log.Trace("end[%v][%v][%#v] => completed", mne, mode, op)
 		}
 	}()
@@ -111,5 +114,7 @@ func (c *ADC) Execute(op []byte) (cycle int, err error) {
 
 ## PPU
 
-- 現行の PPU は `pkg/impl/ppu2.go`（`NewPPU2`）。`pkg/impl/ppu.go`（`NewPPU`）は使われていないので、PPU の修正は `ppu2.go` 側に入れる
-- PPU の内部状態（v / t / x / w、シフトレジスタ、OAM）は `pkg/impl/component/` の部品に持たせている
+- PPU は `pkg/impl/ppu2.go`（`NewPPU2`）。1ドットずつ進め（`run1Cycle`）、ドットとスキャンラインに応じて BG のタイル取得・ドットの出力・スプライト評価・フラグの更新をする
+- PPU の内部状態は `pkg/impl/component/` の部品に持たせている。レジスタと内部レジスタ v / t / x / w は `ppuregisters.go`、BG のシフトレジスタは `backgroundcontroller.go`、OAM と次のラインのスプライトは `spritecontroller.go`
+- PPUSCROLL・PPUADDR・PPUDATA のアドレスは内部レジスタ v / t / x / w だけで持つ。別にアドレスを持たない（[docs/spec/ppu.md](../spec/ppu.md#ppuaddr2006と-ppudata2007)）
+- PPU のメモリ（パターンテーブル・ネームテーブル・パレット）は `Bus.ReadByPPU` / `WriteByPPU` を通して読み書きする。ミラーリング（iNES ヘッダの flags 6）と 14 ビットのマスクは Bus が受け持つ

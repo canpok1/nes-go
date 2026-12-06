@@ -42,7 +42,12 @@ func (n *NES) Setup(p string) error {
 
 // Run1Cycle ...
 func (n *NES) Run1Cycle() error {
-	defer log.Debug(n.Recorder.String())
+	defer func() {
+		// Recorder.String() は重いので、Debug のログを出すときだけ作る
+		if log.IsEnabled(log.LevelDebug) {
+			log.Debug("%s", n.Recorder.String())
+		}
+	}()
 
 	if n.ppuDelayCycle <= 0 {
 		screen, err := n.PPU.Run(n.cpuBeforeCycle * 3)

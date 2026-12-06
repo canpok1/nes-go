@@ -3,169 +3,62 @@ package component
 import (
 	"fmt"
 	"nes-go/pkg/domain"
-	"nes-go/pkg/log"
 )
 
 // PPURegisters ...
+//
+// PPUSCROLL（0x2005）・PPUADDR（0x2006）・PPUDATA（0x2007）のアドレスは内部レジスタ v / t / x / w（PPUInternalRegisters）で持つ
 type PPURegisters struct {
 	PPUCtrl   *PPUCtrl   // 0x2000	PPUCTRL	W	コントロールレジスタ1	割り込みなどPPUの設定
 	PPUMask   *PPUMask   // 0x2001	PPUMASK	W	コントロールレジスタ2	背景イネーブルなどのPPU設定
 	PPUStatus *PPUStatus // 0x2002	PPUSTATUS	R	PPUステータス	PPUのステータス
 	OAMAddr   byte       // 0x2003	OAMADDR	W	スプライトメモリデータ	書き込むスプライト領域のアドレス
-	OAMData   byte       // 0x2004	OAMDATA	RW	デシマルモード	スプライト領域のデータ
-	PPUScroll *PPUScroll // 0x2005	PPUSCROLL	W	背景スクロールオフセット	背景スクロール値
-	PPUAddr   *PPUAddr   // 0x2006	PPUADDR	W	PPUメモリアドレス	書き込むPPUメモリ領域のアドレス
 	OAMDMA    byte       // 0x4014  OAMDMA W
 }
 
 // NewPPURegisters ...
 func NewPPURegisters() *PPURegisters {
 	return &PPURegisters{
-		PPUCtrl: &PPUCtrl{
-			NMIEnable:                   false,
-			SpriteTileSelect:            false,
-			BackgroundPatternTableIndex: 0,
-			SpritePatternTableIndex:     0,
-			VRAMAddressIncrementMode:    0,
-			NameTableIndex:              0,
-		},
-		PPUMask: &PPUMask{
-			EmphasizeB:            false,
-			EmphasizeG:            false,
-			EmphasizeR:            false,
-			EnableSprite:          false,
-			EnableBackground:      false,
-			DisableSpriteMask:     false,
-			DisableBackgroundMask: false,
-			DisplayType:           0,
-		},
-		PPUStatus: &PPUStatus{
-			VBlankHasStarted: false,
-		},
-		OAMAddr: 0,
-		OAMData: 0,
-		PPUScroll: &PPUScroll{
-			buf:     nil,
-			vOffset: 0,
-			hOffset: 0,
-		},
-		PPUAddr: &PPUAddr{
-			writeCount: 0,
-			buf:        0,
-			full:       0,
-		},
-		OAMDMA: 0,
+		PPUCtrl:   &PPUCtrl{},
+		PPUMask:   &PPUMask{},
+		PPUStatus: &PPUStatus{},
+		OAMAddr:   0,
+		OAMDMA:    0,
 	}
 }
 
 // String ...
 func (r PPURegisters) String() string {
 	return fmt.Sprintf(
-		"{PPUCTRL:%#v, PPUMASK:%#v, PPUSTATUS:%#v, OAMADDR:%#v, OAMDATA:%v, PPUSCROLL:%#v, PPUADDR:%#v, OAMDMA:%#v}",
+		"{PPUCTRL:%#v, PPUMASK:%#v, PPUSTATUS:%#v, OAMADDR:%#v, OAMDMA:%#v}",
 		r.PPUCtrl,
 		r.PPUMask,
 		r.PPUStatus,
 		r.OAMAddr,
-		r.OAMData,
-		r.PPUScroll,
-		r.PPUAddr,
 		r.OAMDMA,
 	)
 }
 
-// PPUScroll ...
-type PPUScroll struct {
-	buf     *byte
-	vOffset byte
-	hOffset byte
-}
-
-// Set ...
-func (s *PPUScroll) Set(data byte) {
-	if s.buf == nil {
-		s.buf = &data
-		return
-	}
-	s.vOffset = *s.buf
-	s.hOffset = data
-	s.buf = nil
-}
-
-// GetVOffset ...
-func (s *PPUScroll) GetVOffset() byte {
-	return s.vOffset
-}
-
-// GetHOffset ...
-func (s *PPUScroll) GetHOffset() byte {
-	return s.hOffset
-}
-
-// ToByte ...
-func (s *PPUScroll) ToByte() byte {
-	if s.buf == nil {
-		return s.hOffset
-	}
-	return *s.buf
-}
-
-// PPUAddr ...
-type PPUAddr struct {
-	writeCount uint8          // PPUADDRへの書き込み回数（0→1→2→1→2→...と遷移）
-	buf        domain.Address // 組み立て中のPPUADDR
-	full       domain.Address // 組み立て済のPPUADDR
-}
-
-// Set ...
-func (a *PPUAddr) Set(data byte) {
-	switch a.writeCount {
-	case 0, 2:
-		a.buf = domain.Address(data) << 8
-		a.writeCount = 1
-	case 1:
-		a.buf = a.buf + domain.Address(data)
-		a.full = a.buf
-		a.writeCount = 2
-	}
-}
-
-// Increment ...
-func (a *PPUAddr) Increment(v uint16) {
-	old := a.full
-	a.full = domain.Address(uint16(a.full) + v)
-	log.Trace("PPUAddr.update %#v => %#v", old, a.full)
-}
-
-// ToFullAddress ...
-func (a *PPUAddr) ToFullAddress() domain.Address {
-	return a.full
-}
-
-// ToByte ...
-func (a *PPUAddr) ToByte() byte {
-	if a.writeCount&0x01 == 0x01 {
-		return byte((a.buf & 0xFF00) >> 8)
-	}
-	return byte(a.buf & 0x00FF)
-}
-
-// PPUCtrl ...
+// PPUCtrl ... 0x2000 VPHB SINN
 type PPUCtrl struct {
-	NMIEnable                   bool
-	SpriteTileSelect            bool
-	BackgroundPatternTableIndex uint8
-	SpritePatternTableIndex     uint8
-	VRAMAddressIncrementMode    uint8
-	NameTableIndex              uint8
+	NMIEnable                   bool  // V
+	MasterSlave                 uint8 // P
+	SpriteSize                  uint8 // H（0: 8x8、1: 8x16）
+	BackgroundPatternTableIndex uint8 // B
+	SpritePatternTableIndex     uint8 // S（8x8 のときだけ使う）
+	VRAMAddressIncrementMode    uint8 // I（0: +1、1: +32）
+	NameTableIndex              uint8 // NN
 }
 
 // UpdateAll ...
 func (p *PPUCtrl) UpdateAll(b byte) {
 	p.NMIEnable = (b & 0x80) == 0x80
-	p.SpriteTileSelect = (b & 0x04) == 0x04
+	p.MasterSlave = (b & 0x40) >> 6
+	p.SpriteSize = (b & 0x20) >> 5
 	p.BackgroundPatternTableIndex = (b & 0x10) >> 4
 	p.SpritePatternTableIndex = (b & 0x08) >> 3
 	p.VRAMAddressIncrementMode = (b & 0x04) >> 2
+	p.NameTableIndex = b & 0x03
 }
 
 // ToByte ...
@@ -174,13 +67,21 @@ func (p *PPUCtrl) ToByte() byte {
 	if p.NMIEnable {
 		b = b | 0x80
 	}
-	if p.SpriteTileSelect {
-		b = b | 0x04
-	}
+	b = b | (p.MasterSlave << 6)
+	b = b | (p.SpriteSize << 5)
 	b = b | (p.BackgroundPatternTableIndex << 4)
 	b = b | (p.SpritePatternTableIndex << 3)
 	b = b | (p.VRAMAddressIncrementMode << 2)
+	b = b | p.NameTableIndex
 	return b
+}
+
+// SpriteHeight ... スプライトの高さ（8 か 16）
+func (p *PPUCtrl) SpriteHeight() int {
+	if p.SpriteSize == 1 {
+		return 16
+	}
+	return 8
 }
 
 // PPUMask ...
@@ -235,16 +136,29 @@ func (p *PPUMask) ToByte() byte {
 	return b
 }
 
-// PPUStatus ...
-type PPUStatus struct {
-	VBlankHasStarted bool
+// IsRenderingEnabled ... BG かスプライトの描画が有効か
+func (p *PPUMask) IsRenderingEnabled() bool {
+	return p.EnableBackground || p.EnableSprite
 }
 
-// ToByte ...
+// PPUStatus ... 0x2002 VSO- ----
+type PPUStatus struct {
+	VBlankHasStarted bool // V
+	SpriteZeroHit    bool // S
+	SpriteOverflow   bool // O
+}
+
+// ToByte ... 下位5ビット（オープンバス）は呼び出し側で足す
 func (p *PPUStatus) ToByte() byte {
 	var b byte
 	if p.VBlankHasStarted {
-		b = b + 0x80
+		b = b | 0x80
+	}
+	if p.SpriteZeroHit {
+		b = b | 0x40
+	}
+	if p.SpriteOverflow {
+		b = b | 0x20
 	}
 	return b
 }
@@ -310,11 +224,9 @@ func (p *PPUInternalRegisters) UpdateByPPUScroll(data byte) {
 func (p *PPUInternalRegisters) UpdateByPPUAddr(data byte) {
 	if p.w == 0 {
 		// t: .FEDCBA ........ = d: ..FEDCBA
+		// t: X...... ........ = 0
 		fedcba := uint16(data) & 0x3F
-		p.t = (p.t & 0xC0FF) | (fedcba << 8)
-
-		// v: X...... ........ = 0
-		p.v = p.v & 0x3FFF
+		p.t = (p.t & 0x00FF) | (fedcba << 8)
 		p.w = 1
 		return
 	}
@@ -383,9 +295,9 @@ func (p *PPUInternalRegisters) IncrementVertical() {
 // IncrementV ...
 func (p *PPUInternalRegisters) IncrementV(ctrl *PPUCtrl) {
 	if ctrl.VRAMAddressIncrementMode == 0 {
-		p.v++
+		p.v = (p.v + 1) & 0x7FFF
 	} else {
-		p.v = p.v + 32
+		p.v = (p.v + 32) & 0x7FFF
 	}
 }
 
@@ -394,31 +306,34 @@ func (p *PPUInternalRegisters) GetTileIndexAddress() domain.Address {
 	return domain.Address(domain.NameTableBaseAddress | (p.v & 0x0FFF))
 }
 
-// GetAttributeAddress ...
+// GetAttributeAddress ... 属性のアドレス = $23C0 | (v & $0C00) | ((v >> 4) & $38) | ((v >> 2) & $07)
 func (p *PPUInternalRegisters) GetAttributeAddress() domain.Address {
-	offsetX := (p.v & 0x001F) >> 2 // X座標(=ネームテーブルのX座標の上位3bit分)
-	offsetY := (p.v & 0x03E0) >> 4 // Y座標(=ネームテーブルのY座標の上位3bit分)
+	offsetX := (p.v >> 2) & 0x0007 // coarse X の上位3ビット
+	offsetY := (p.v >> 4) & 0x0038 // coarse Y の上位3ビット
 	offsetNameTtbl := p.v & 0x0C00
-	return domain.Address(domain.AttributeTableBaseAddress | offsetNameTtbl | offsetY | offsetX)
+	return domain.Address(0x23C0 | offsetNameTtbl | offsetY | offsetX)
 }
 
-// GetAttributeIndex ...
-func (p *PPUInternalRegisters) GetAttributeIndex() byte {
-	offsetX := (p.v & 0x0002) >> 1
-	offsetY := (p.v & 0x0040) >> 5
-	return byte(offsetY + offsetX)
+// GetAttributeShift ... 属性バイトのうち、今のタイルのパレット番号が入っているビットの位置（0, 2, 4, 6）
+func (p *PPUInternalRegisters) GetAttributeShift() byte {
+	// coarse Y の bit 1 で上下、coarse X の bit 1 で左右を選ぶ
+	return byte(((p.v >> 4) & 0x04) | (p.v & 0x02))
 }
 
 // GetTilePatternLowAddress ...
-func (p *PPUInternalRegisters) GetTilePatternLowAddress(tileIndex byte) domain.Address {
+func (p *PPUInternalRegisters) GetTilePatternLowAddress(patternTblIdx uint8, tileIndex byte) domain.Address {
 	offsetY := (p.v & 0x7000) >> 12
-	return domain.Address((uint16(tileIndex) << 4) | offsetY)
+	return domain.Address((uint16(patternTblIdx) << 12) | (uint16(tileIndex) << 4) | offsetY)
 }
 
 // GetTilePatternHighAddress ...
-func (p *PPUInternalRegisters) GetTilePatternHighAddress(tileIndex byte) domain.Address {
-	offsetY := (p.v & 0x7000) >> 12
-	return domain.Address((uint16(tileIndex) << 4) | offsetY | 0x0008)
+func (p *PPUInternalRegisters) GetTilePatternHighAddress(patternTblIdx uint8, tileIndex byte) domain.Address {
+	return p.GetTilePatternLowAddress(patternTblIdx, tileIndex) | 0x0008
+}
+
+// GetVRAMAddress ... PPUDATA でアクセスするアドレス（v の下位14ビット）
+func (p *PPUInternalRegisters) GetVRAMAddress() domain.Address {
+	return domain.Address(p.v & 0x3FFF)
 }
 
 // GetFineX ...

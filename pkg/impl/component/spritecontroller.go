@@ -1,51 +1,43 @@
 package component
 
-import "nes-go/pkg/domain"
-
-import "nes-go/pkg/log"
-
-import "image/color"
-
-const (
-	MaxSpriteCount = 8
-	SpriteByteSize = 4 //単位はbyte
+import (
+	"fmt"
+	"nes-go/pkg/domain"
 )
 
-// SpriteController ...
-type SpriteController struct {
-	oam              []byte
-	lastWriteAddress uint8
+const (
+	// MaxSpriteCount ... 1ラインに描けるスプライトの数
+	MaxSpriteCount = 8
+	// SpriteByteSize ... OAM の1スプライトのバイト数
+	SpriteByteSize = 4
+	// SpriteCount ... OAM のスプライトの数
+	SpriteCount = 64
+)
 
-	oam2             []domain.Sprite
-	patternRegisterL []ShiftRegister8
-	patternRegisterH []ShiftRegister8
-	latches          []byte
-	counters         []int16
+// lineSprite ... 次のラインに描くスプライト1個ぶんの取得結果
+type lineSprite struct {
+	x         byte
+	attribute byte
+	patternL  byte // 左端のドットが bit 7（左右反転は取得時に済ませる）
+	patternH  byte
+	isZero    bool // OAM の 0 番のスプライトか
+}
+
+// SpriteController ... OAM と、次のラインに描くスプライト
+type SpriteController struct {
+	oam []byte
+
+	sprites []lineSprite // 次のラインに描くスプライト（OAM の番号の小さい順、最大8個）
 
 	bus domain.Bus
-
-	n             uint8 // 評価対象スプライト番号(0-63)
-	secondarySize uint8
-	fetchedCount  uint8
 }
 
 // NewSpriteController ...
 func NewSpriteController() *SpriteController {
-	c := SpriteController{
-		oam:              make([]byte, 256),
-		lastWriteAddress: 0,
-
-		oam2:             make([]domain.Sprite, MaxSpriteCount),
-		patternRegisterL: make([]ShiftRegister8, MaxSpriteCount),
-		patternRegisterH: make([]ShiftRegister8, MaxSpriteCount),
-		latches:          make([]byte, MaxSpriteCount),
-		counters:         make([]int16, MaxSpriteCount),
+	return &SpriteController{
+		oam:     make([]byte, SpriteCount*SpriteByteSize),
+		sprites: make([]lineSprite, 0, MaxSpriteCount),
 	}
-	for i := 0; i < 8; i++ {
-		c.patternRegisterL[i] = ShiftRegister8{}
-		c.patternRegisterH[i] = ShiftRegister8{}
-	}
-	return &c
 }
 
 // SetBus ...
@@ -55,133 +47,126 @@ func (s *SpriteController) SetBus(bus domain.Bus) {
 
 // WriteOAM ...
 func (s *SpriteController) WriteOAM(oamaddr uint8, b byte) {
+	// 属性の bit 2〜4 は存在しない（読むと 0）
+	if oamaddr%SpriteByteSize == 2 {
+		b = b & 0xE3
+	}
 	s.oam[oamaddr] = b
-	s.lastWriteAddress = oamaddr
 }
 
-// ClearSecondaryOAM ...
-func (s *SpriteController) ClearSecondaryOAM(spriteIdx, byteIdx uint16) {
-	switch byteIdx {
-	case 0:
-		s.oam2[spriteIdx].Y = 0xFF
-	case 1:
-		s.oam2[spriteIdx].TileIndex = 0xFF
-	case 2:
-		s.oam2[spriteIdx].Attribute = 0xFF
-	case 3:
-		s.oam2[spriteIdx].X = 0xFF
-	default:
-		log.Warn("byteIdx out of range byteIdx=%v", byteIdx)
-	}
-	s.n = 0
-	s.secondarySize = 0
-	s.fetchedCount = 0
+// ReadOAM ...
+func (s *SpriteController) ReadOAM(oamaddr uint8) byte {
+	return s.oam[oamaddr]
 }
 
-// EvaluateSprite ... 対象スプライトをセカンダリOAMにコピー
-func (s *SpriteController) EvaluateSprite(scanline uint16) {
-	if s.secondarySize >= 8 {
-		return
-	}
-
-	idx := s.n << 2
-	top := uint16(s.oam[idx]) + 1
-	btm := top + domain.SpriteHeight - 1
-
-	var y uint16
-	if scanline <= 239 {
-		y = scanline + 1
-	}
-
-	sprite := domain.Sprite{
-		Y:         s.oam[idx],
-		TileIndex: s.oam[idx+1],
-		Attribute: s.oam[idx+2],
-		X:         s.oam[idx+3],
-	}
-
-	if top != 1 && y >= top && y <= btm {
-		// セカンダリにコピー
-		s.oam2[s.secondarySize] = sprite
-		log.Trace("copy to secondaryOAM; scanline: %v, sprite: %v", scanline, s.oam2[s.secondarySize])
-
-		s.secondarySize++
-	}
-
-	s.n = (s.n + 1) & 0x3F
+// ClearLineSprites ... 次のラインに描くスプライトを無くす（プリレンダーラインではスプライト評価をしないため）
+func (s *SpriteController) ClearLineSprites() {
+	s.sprites = s.sprites[:0]
 }
 
-// FetchSprite ... セカンダリOAMからシフトレジスタ等へコピー
-func (s *SpriteController) FetchSprite(scanline uint16, patternTblIdx uint8) {
-	if s.fetchedCount >= 8 {
-		return
-	}
+// EvaluateSprite ... scanline の次のラインに掛かるスプライトを OAM から最大8個選び、パターンを取得する
+//
+// OAM の Y は「Y + 1 のラインから描く」ので、scanline の次のライン（scanline + 1）に掛かるのは
+// Y <= scanline < Y + 高さ のスプライト。9個目が見つかったら overflow を true で返す
+func (s *SpriteController) EvaluateSprite(scanline uint16, spriteHeight int, patternTblIdx uint8) (overflow bool, err error) {
+	s.sprites = s.sprites[:0]
 
-	idx := uint16(s.fetchedCount)
-
-	if s.fetchedCount >= s.secondarySize {
-		s.patternRegisterL[idx].Set(0xFF)
-		s.patternRegisterH[idx].Set(0xFF)
-		s.latches[idx] = 0xFF
-		s.counters[idx] = int16(0xFF)
-	} else {
-		sprite := s.oam2[idx]
-		yOffset := scanline - uint16(sprite.Y)
-		if (sprite.Attribute & 0x80) == 0x80 {
-			yOffset = domain.SpriteHeight - yOffset
+	for n := 0; n < SpriteCount; n++ {
+		idx := n * SpriteByteSize
+		y := int(s.oam[idx])
+		row := int(scanline) - y
+		if row < 0 || row >= spriteHeight {
+			continue
 		}
-		pattern := s.bus.GetTilePattern(patternTblIdx, sprite.TileIndex)
 
-		if (sprite.Attribute & 0x40) == 0x40 {
-			s.patternRegisterL[idx].Set((*pattern)[yOffset])
-			s.patternRegisterH[idx].Set((*pattern)[yOffset+8])
+		if len(s.sprites) >= MaxSpriteCount {
+			overflow = true
+			break
+		}
+
+		tileIndex := s.oam[idx+1]
+		attribute := s.oam[idx+2]
+
+		if (attribute & 0x80) == 0x80 {
+			// 上下反転
+			row = spriteHeight - 1 - row
+		}
+
+		var addr domain.Address
+		if spriteHeight == 16 {
+			// 8x16: タイル番号の bit 0 がパターンテーブル、bit 1〜7 が上半分のタイル（下半分は次のタイル）
+			table := uint16(tileIndex&0x01) << 12
+			tile := uint16(tileIndex & 0xFE)
+			if row >= 8 {
+				tile++
+				row -= 8
+			}
+			addr = domain.Address(table | (tile << 4) | uint16(row))
 		} else {
-			s.patternRegisterL[idx].Set(swapbit((*pattern)[yOffset]))
-			s.patternRegisterH[idx].Set(swapbit((*pattern)[yOffset+8]))
+			addr = domain.Address((uint16(patternTblIdx) << 12) | (uint16(tileIndex) << 4) | uint16(row))
 		}
-		s.latches[idx] = sprite.Attribute
-		s.counters[idx] = int16(sprite.X)
+
+		patternL, err := s.bus.ReadByPPU(addr)
+		if err != nil {
+			return false, fmt.Errorf("failed to fetch sprite pattern; sprite: %v: %w", n, err)
+		}
+		patternH, err := s.bus.ReadByPPU(addr | 0x0008)
+		if err != nil {
+			return false, fmt.Errorf("failed to fetch sprite pattern; sprite: %v: %w", n, err)
+		}
+
+		if (attribute & 0x40) == 0x40 {
+			// 左右反転
+			patternL = reverseBits(patternL)
+			patternH = reverseBits(patternH)
+		}
+
+		s.sprites = append(s.sprites, lineSprite{
+			x:         s.oam[idx+3],
+			attribute: attribute,
+			patternL:  patternL,
+			patternH:  patternH,
+			isZero:    n == 0,
+		})
 	}
 
-	s.fetchedCount++
+	return overflow, nil
 }
 
-// Shift ...
-func (s *SpriteController) Shift() {
-	for i, counter := range s.counters {
-		if counter > 0 {
-			s.counters[i]--
+// MakePixel ... x のドットのスプライトのドットを返す
+//
+// 不透明なドットを持つスプライトのうち、OAM の番号が最も小さいものを返す。
+// pixel はドットの値（0〜3、0 は透明）、paletteNo はスプライトパレットの番号（0〜3）、
+// behindBackground は優先度（OAM 属性の bit 5）、isZero は OAM の 0 番のスプライトか
+func (s *SpriteController) MakePixel(x int) (paletteNo byte, pixel byte, behindBackground bool, isZero bool) {
+	for _, sp := range s.sprites {
+		offset := x - int(sp.x)
+		if offset < 0 || offset > 7 {
 			continue
 		}
 
-		s.patternRegisterL[i].Shift()
-		s.patternRegisterH[i].Shift()
+		shift := 7 - uint(offset)
+		pixel = ((sp.patternH>>shift)&0x01)<<1 | (sp.patternL>>shift)&0x01
+		if pixel == 0 {
+			continue
+		}
+
+		return sp.attribute & 0x03, pixel, (sp.attribute & 0x20) == 0x20, sp.isZero
 	}
+
+	return 0, 0, false, false
 }
 
-// MakePixel ... ピクセルを生成し属性とともに返す
-func (s *SpriteController) MakePixel() (color.RGBA, byte) {
+func reverseBits(b byte) byte {
+	reversed := byte(0)
+
 	for i := 0; i < 8; i++ {
-		counter := s.counters[i]
-		if counter != 0 {
-			continue
+		reversed = reversed << 1
+		if (b & 0x01) == 0x01 {
+			reversed = reversed | 0x01
 		}
-
-		patternL := s.patternRegisterL[i].Get() & 0x01
-		patternH := s.patternRegisterH[i].Get() & 0x01
-		pattern := (patternH << 1) | patternL
-		if pattern == 0 {
-			continue
-		}
-
-		attr := s.latches[i]
-		palette := s.bus.GetPalette(attr & 0x0F)
-
-		r, g, b := palette.GetColor(pattern)
-
-		return color.RGBA{R: r, G: g, B: b, A: 0xFF}, attr
+		b = b >> 1
 	}
 
-	// 透明
-	return color.RGBA{R: 0, G: 0, B: 0, A: 0}, 0x00
+	return reversed
 }

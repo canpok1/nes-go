@@ -91,8 +91,11 @@ func (c *CPU) SetRecorder(r *domain.Recorder) {
 
 // Run ...
 func (c *CPU) Run() (int, error) {
-	log.Trace("===== CPU RUN =====")
-	log.Trace(c.String())
+	// c.String() は重いので、Trace のログを出すときだけ作る
+	if log.IsEnabled(log.LevelTrace) {
+		log.Trace("===== CPU RUN =====")
+		log.Trace("%s", c.String())
+	}
 
 	c.executeLog.PC = c.registers.PC
 	c.executeLog.FetchedValue = nil
@@ -118,22 +121,11 @@ func (c *CPU) Run() (int, error) {
 		if err := c.InterruptNMI(); err != nil {
 			return 0, fmt.Errorf(": %w", err)
 		}
-		return 0, nil
+		// 割り込みの受け付けは 7 サイクル
+		return 7, nil
 	}
 
-	if !c.registers.P.InterruptDisable && c.registers.P.BreakMode {
-		if err := c.interruptBRK(); err != nil {
-			return 0, fmt.Errorf(": %w", err)
-		}
-		return 0, nil
-	}
-
-	if !c.registers.P.InterruptDisable && !c.registers.P.BreakMode {
-		if err := c.interruptIRQ(); err != nil {
-			return 0, fmt.Errorf(": %w", err)
-		}
-		return 0, nil
-	}
+	// IRQ を出す部品（APU・IRQ を持つマッパー）は無いので、IRQ は起きない
 
 	// PC（プログラムカウンタ）からオペコードをフェッチ（PCをインクリメント）
 	oc, err := c.fetchOpcode()
@@ -156,17 +148,21 @@ func (c *CPU) Run() (int, error) {
 	}
 
 	// 命令を実行
-	if cycle, err := instruction.Execute(op); err != nil {
+	cycle, err := instruction.Execute(op)
+	if err != nil {
 		return 0, fmt.Errorf(": %w", err)
-	} else {
-		return cycle, nil
 	}
+
+	// OAMDMA などで止まったサイクルを足す
+	return cycle + c.bus.TakeStallCycles(), nil
 }
 
 // decodeOpcode ...
 func decodeOpcode(o domain.Opcode) (*domain.OpcodeProp, error) {
 	if p, ok := domain.OpcodeProps[o]; ok {
-		log.Trace("begin[opcode=%#v] => %#v", o, p)
+		if log.IsEnabled(log.LevelTrace) {
+			log.Trace("begin[opcode=%#v] => %#v", o, p)
+		}
 		return &p, nil
 	}
 	log.Trace("begin[%#v] => not found", o)
@@ -179,18 +175,10 @@ func (c *CPU) fetch() (byte, error) {
 	var data byte
 	var err error
 
-	log.Trace("begin ...")
-	defer func() {
-		if err != nil {
-			log.Warn("end[addr=%#v] => error %#v", addr, err)
-		} else {
-			log.Trace("end[addr=%#v] => %#v", addr, data)
-		}
-	}()
-
 	addr = domain.Address(c.registers.PC)
 	data, err = c.bus.ReadByCPU(addr)
 	if err != nil {
+		log.Warn("end[addr=%#v] => error %#v", addr, err)
 		return data, fmt.Errorf("failed to fetch: %w", err)
 	}
 
@@ -222,7 +210,8 @@ func (c *CPU) InterruptNMI() error {
 	if err := c.pushStack(byte(c.registers.PC & 0x00FF)); err != nil {
 		return fmt.Errorf(": %w", err)
 	}
-	if err := c.pushStack(c.registers.P.ToByte()); err != nil {
+	// NMI では P を B = 0、bit 5 = 1 で積む
+	if err := c.pushStack((c.registers.P.ToByte() &^ 0x10) | 0x20); err != nil {
 		return fmt.Errorf(": %w", err)
 	}
 
@@ -266,62 +255,6 @@ func (c *CPU) interruptRESET() error {
 	}
 
 	c.shouldReset = false
-	return nil
-}
-
-// interruptBRK ...
-func (c *CPU) interruptBRK() error {
-	log.Trace("begin[Interrupt BRK] ...")
-	defer log.Trace("end[Interrupt BRK]")
-
-	if err := c.pushStack(byte((c.registers.PC & 0xFF00) >> 8)); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	if err := c.pushStack(byte(c.registers.PC & 0x00FF)); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	if err := c.pushStack(c.registers.P.ToByte()); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	c.registers.P.InterruptDisable = true
-
-	l, err := c.bus.ReadByCPU(0xFFFE)
-	if err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	h, err := c.bus.ReadByCPU(0xFFFF)
-	if err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	c.registers.PC = (uint16(h) << 8) + uint16(l)
-	return nil
-}
-
-// interruptIRQ ...
-func (c *CPU) interruptIRQ() error {
-	log.Trace("begin[Interrupt IRQ] ...")
-	defer log.Trace("end[Interrupt IRQ]")
-
-	if err := c.pushStack(byte((c.registers.PC & 0xFF00) >> 8)); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	if err := c.pushStack(byte(c.registers.PC & 0x00FF)); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	if err := c.pushStack(c.registers.P.ToByte()); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	c.registers.P.InterruptDisable = true
-
-	l, err := c.bus.ReadByCPU(0xFFFE)
-	if err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	h, err := c.bus.ReadByCPU(0xFFFF)
-	if err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-	c.registers.PC = (uint16(h) << 8) + uint16(l)
 	return nil
 }
 
