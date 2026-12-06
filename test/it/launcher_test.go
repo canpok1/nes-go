@@ -244,6 +244,10 @@ func TestLauncherSaveLoadState(t *testing.T) {
 	if err := other.nes.LoadState(state); err != nil {
 		t.Fatalf("failed to load state into headless nes\nerr: %v", err)
 	}
+	// 読み込んだ状態をそのまま保存し直すと、同じ中身になる（読み込んだ状態がすべて反映されている）
+	if again, err := other.nes.SaveState(); err != nil || string(again) != string(state) {
+		t.Errorf("wrong state after load\ngot : %v bytes (err: %v)\nwant: %v bytes, same content", len(again), err, len(state))
+	}
 
 	// Launcher で読み込むと、メニューを閉じて続きを動かす
 	if err := l.LoadState("input-20261206-150405.json", state, nil); err != nil {

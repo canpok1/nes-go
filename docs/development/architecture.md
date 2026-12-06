@@ -34,7 +34,7 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   audio_js.go・audio_other.go  音のリングバッファの上限（ブラウザとデスクトップで違う）
 pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
                       ブラウザ版（BrowserOptions）では ROM を中身で受け取り、設定と最近使った ROM の中身を Storage に置く。
-                      ゲーム中の入力スクリプトの再生（pkg/headless の PlaybackPad）。ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
+                      ゲーム中の入力スクリプトの再生（pkg/headless の PlaybackPad）と、状態の保存・読み込みの指示（state.go。ブラウザ版の保存は BrowserOptions.SaveFile）。ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
 pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink、画面と音を ffmpeg で MP4 にする VideoWriter。ebiten を使わない
                       （cmd/nes-headless とテストが使う）。手の操作と入力スクリプトの再生を切り替える PlaybackPad（pkg/launcher が使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）

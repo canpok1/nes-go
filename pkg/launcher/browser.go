@@ -42,7 +42,7 @@ type BrowserOptions struct {
 	// PickFile ... ext（ROMExt・ScriptExt・StateExt）のファイルを選ぶ画面を出す。選ばれたファイルは DropFiles で渡す
 	PickFile func(ext string)
 	// SaveFile ... data を name のファイルとして保存させる（ダウンロード）。状態の保存に使う。nil なら状態を保存できない
-	SaveFile func(name string, data []byte)
+	SaveFile func(name string, data []byte) error
 }
 
 // File ... ブラウザで受け取ったファイル（名前と中身）
@@ -53,7 +53,7 @@ type File struct {
 
 // DropFiles ... ブラウザで落としたり選んだりしたファイルを受け取る。.nes なら開いて最近使った ROM に入れ、
 // どれも .nes でなく、ゲーム中に .txt を受け取ったときは、入力スクリプトの再生のしかたを選ぶ画面を出す
-// （状態を読み込んでから再生すると選んであれば、状態を読み込んで再生する）。.json（状態のファイル）なら読み込み方を選ぶ画面を出す
+// （状態を読み込んでから再生すると選んであるか、.json と一緒に受け取ったときは、状態を読み込んで再生する）。.json（状態のファイル）なら読み込み方を選ぶ画面を出す
 func (l *Launcher) DropFiles(files []File) {
 	var script, state *File
 	for i, f := range files {
@@ -82,7 +82,12 @@ func (l *Launcher) DropFiles(files []File) {
 			}
 			return s, nil
 		}
-		if st := l.pendingState; st != nil {
+		st := l.pendingState
+		if st == nil && state != nil {
+			// 状態のファイルと一緒に落としたら、状態を読み込んでからスクリプトを再生する
+			st = &stateFile{name: state.Name, data: state.Data}
+		}
+		if st != nil {
 			l.pendingState = nil
 			s, err := parse()
 			if err != nil {

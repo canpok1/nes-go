@@ -45,18 +45,50 @@ func (l *Launcher) SaveState() error {
 			l.message = "このブラウザでは状態を保存できません"
 			return errors.New("failed to save state, save file is not available")
 		}
-		l.opts.Browser.SaveFile(name, data)
+		if err := l.opts.Browser.SaveFile(name, data); err != nil {
+			l.message = fmt.Sprintf("状態を保存できませんでした: %v", err)
+			return fmt.Errorf("failed to save state; name: %v: %w", name, err)
+		}
 		l.message = fmt.Sprintf("状態をダウンロードしました: %v", name)
 		return nil
 	}
-	path := filepath.Join(filepath.Dir(l.session.romPath), name)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	path, err := writeNewFile(filepath.Dir(l.session.romPath), name, data)
+	if err != nil {
 		l.message = fmt.Sprintf("状態を保存できませんでした: %v", err)
-		return fmt.Errorf("failed to write state; path: %v: %w", path, err)
+		return fmt.Errorf("failed to write state: %w", err)
 	}
+	name = filepath.Base(path)
 	log.Info("state saved: %v", path)
 	l.message = fmt.Sprintf("状態を保存しました: %v", name)
 	return nil
+}
+
+// writeNewFile ... dir に name で data を書く。同じ名前のファイルがあれば上書きせず、「-2」「-3」…を付けた名前で書く
+// （同じ秒に2回保存しても前のファイルを消さないため）。書いたパスを返す
+func writeNewFile(dir, name string, data []byte) (string, error) {
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	for i := 1; i <= 100; i++ {
+		n := name
+		if i > 1 {
+			n = fmt.Sprintf("%v-%v%v", base, i, ext)
+		}
+		path := filepath.Join(dir, n)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("failed to create file; path: %v: %w", path, err)
+		}
+		_, werr := f.Write(data)
+		cerr := f.Close()
+		if err := errors.Join(werr, cerr); err != nil {
+			return "", fmt.Errorf("failed to write file; path: %v: %w", path, err)
+		}
+		return path, nil
+	}
+	return "", fmt.Errorf("failed to create file, too many files with the same name; dir: %v, name: %v", dir, name)
 }
 
 // LoadState ... 動かしている ROM に状態のファイルの中身 data を読み込み、ゲームを続ける。script が nil でなければ、
@@ -146,6 +178,7 @@ func (l *Launcher) stateChoicePage(name string, load func() ([]byte, error)) *pa
 			return
 		}
 		p.title = name + " を読み込む"
+		// 結果はメニューのメッセージに出すので、戻り値のエラーは使わない（以下同じ）
 		p.add("読み込んでゲームを続ける", func() { _ = l.LoadState(name, data, nil) })
 		if l.opts.Browser != nil {
 			p.add("読み込んで入力スクリプトを再生する（ファイルを選ぶ）...", func() {

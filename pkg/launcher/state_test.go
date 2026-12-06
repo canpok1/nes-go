@@ -1,6 +1,7 @@
 package launcher_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -84,6 +85,49 @@ func TestLauncherSaveState(t *testing.T) {
 	}
 }
 
+// TestLauncherSaveStateTwice は、同じ秒に2回保存しても前のファイルを上書きしないことを確かめる
+func TestLauncherSaveStateTwice(t *testing.T) {
+	dir := t.TempDir()
+	makeTree(t, dir, "a.nes")
+	f := &fakeFactory{}
+	l := newStateLauncher(t, dir, f)
+	openPaused(t, l, f, dir)
+
+	for range 2 {
+		if err := l.SaveState(); err != nil {
+			t.Fatalf("failed to save state\nerr: %v", err)
+		}
+	}
+	files, err := launcher.ListFiles(dir, launcher.StateExt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range files {
+		names = append(names, f.Name)
+	}
+	if want := []string{"a-20261206-150405-2.json", "a-20261206-150405.json"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("wrong files\ngot : %#v\nwant: %#v", names, want)
+	}
+	if v := l.View(20); v.Message != "状態を保存しました: a-20261206-150405-2.json" {
+		t.Errorf("wrong message\ngot : %#v", v.Message)
+	}
+}
+
+// TestLauncherSaveStateNotPaused は、メニューを開いていない（一時停止していない）ときは保存しないことを確かめる
+func TestLauncherSaveStateNotPaused(t *testing.T) {
+	dir := t.TempDir()
+	makeTree(t, dir, "a.nes")
+	f := &fakeFactory{}
+	l := newStateLauncher(t, dir, f)
+	if err := l.Open(filepath.Join(dir, "a.nes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SaveState(); err == nil {
+		t.Errorf("wrong error\ngot : nil\nwant: error")
+	}
+}
+
 func TestLauncherLoadState(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -106,6 +150,18 @@ func TestLauncherLoadState(t *testing.T) {
 			withScript:  true,
 			wantLoaded:  []string{"state:42"},
 			wantPressed: []bool{true, true, false},
+		},
+		{
+			name:        "when state is for another rom, show message and keep menu",
+			content:     "other-rom",
+			wantVisible: true,
+			wantMessage: "s.json を読み込めませんでした: 別の ROM の状態です",
+		},
+		{
+			name:        "when state is from newer version, show message and keep menu",
+			content:     "new-version",
+			wantVisible: true,
+			wantMessage: "s.json を読み込めませんでした: 新しい版の nes-go で保存した状態です",
 		},
 		{
 			name:        "when state is broken, show message and keep menu",
@@ -203,7 +259,7 @@ func TestBrowserLauncherState(t *testing.T) {
 		Browser: &launcher.BrowserOptions{
 			Storage:  launcher.NewMemoryStorage(),
 			PickFile: func(ext string) { picked = append(picked, ext) },
-			SaveFile: func(name string, data []byte) { savedName, savedData = name, string(data) },
+			SaveFile: func(name string, data []byte) error { savedName, savedData = name, string(data); return nil },
 		},
 	})
 	t.Cleanup(l.Close)
@@ -243,5 +299,111 @@ func TestBrowserLauncherState(t *testing.T) {
 	want := []bool{true, true, false}
 	if history := m.pressedAHistory()[before:]; len(history) < len(want) || !reflect.DeepEqual(history[:len(want)], want) {
 		t.Errorf("wrong pressed A\ngot : %v\nwant: starts with %v", history, want)
+	}
+}
+
+// TestLauncherDropStateAndScript は、状態のファイルと入力スクリプトを一緒に落とすと、状態を読み込んでから再生することを確かめる
+func TestLauncherDropStateAndScript(t *testing.T) {
+	dir := t.TempDir()
+	makeTree(t, dir, "a.nes")
+	writeFile(t, filepath.Join(dir, "s.json"), "state:9")
+	writeFile(t, filepath.Join(dir, "two-a.txt"), "2 A\n")
+	f := &fakeFactory{}
+	l := newStateLauncher(t, dir, f)
+	m := openPaused(t, l, f, dir)
+	before := len(m.pressedAHistory())
+
+	l.Drop([]string{filepath.Join(dir, "two-a.txt"), filepath.Join(dir, "s.json")})
+	if l.MenuVisible() {
+		t.Fatalf("wrong visibility\ngot : true\nwant: false")
+	}
+	if got := m.loadedStates(); !reflect.DeepEqual(got, []string{"state:9"}) {
+		t.Errorf("wrong loaded states\ngot : %#v", got)
+	}
+	waitFrames(t, m, m.frames.Load()+4)
+	want := []bool{true, true, false}
+	if history := m.pressedAHistory()[before:]; len(history) < len(want) || !reflect.DeepEqual(history[:len(want)], want) {
+		t.Errorf("wrong pressed A\ngot : %v\nwant: starts with %v", history, want)
+	}
+}
+
+// TestBrowserLauncherPendingState は、ブラウザで「読み込んで入力スクリプトを再生する」を選んだあと、スクリプトを選ばずに戻ると、
+// あとで選んだスクリプトに状態を付けない（再生のしかたを聞く）ことを確かめる
+func TestBrowserLauncherPendingState(t *testing.T) {
+	tests := []struct {
+		name     string
+		leave    func(l *launcher.Launcher)
+		wantLoad bool
+	}{
+		{name: "when back is pressed before picking script, forget state", leave: func(l *launcher.Launcher) { l.Press(launcher.KeyBack) }},
+		{name: "when script is picked right away, load state and play", leave: func(*launcher.Launcher) {}, wantLoad: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeFactory{}
+			var picked []string
+			l := newBrowserLauncher(t, launcher.NewMemoryStorage(), f, &picked)
+			l.DropFiles([]launcher.File{{Name: "a.nes", Data: []byte("rom")}})
+			m := f.last()
+			waitFrames(t, m, 3)
+			l.Press(launcher.KeyBack)
+			if !isStopped(m) {
+				t.Fatalf("machine did not pause")
+			}
+			l.DropFiles([]launcher.File{{Name: "s.json", Data: []byte("state:7")}})
+			selectItem(t, l, "読み込んで入力スクリプトを再生する（ファイルを選ぶ）...")
+			tt.leave(l)
+			l.DropFiles([]launcher.File{{Name: "two-a.txt", Data: []byte("2 A\n")}})
+
+			gotLoad := len(m.loadedStates()) > 0
+			if gotLoad != tt.wantLoad {
+				t.Fatalf("wrong load\ngot : %v\nwant: %v", gotLoad, tt.wantLoad)
+			}
+			if !tt.wantLoad {
+				if v := l.View(20); v.Title != "two-a.txt を再生する（2 フレーム）" {
+					t.Errorf("wrong title\ngot : %#v", v.Title)
+				}
+			}
+		})
+	}
+}
+
+// TestBrowserLauncherSaveStateError は、ブラウザでダウンロードできないとき、保存できなかったとメッセージを出すことを確かめる
+func TestBrowserLauncherSaveStateError(t *testing.T) {
+	tests := []struct {
+		name        string
+		saveFile    func(string, []byte) error
+		wantMessage string
+	}{
+		{name: "when save file is not available, show message", wantMessage: "このブラウザでは状態を保存できません"},
+		{
+			name:        "when download fails, show message",
+			saveFile:    func(string, []byte) error { return errors.New("no download") },
+			wantMessage: "状態を保存できませんでした: no download",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeFactory{}
+			l := launcher.New(launcher.Options{
+				NewMachine: f.newMachine,
+				Renderer:   nopRenderer{},
+				Pad:        nopPad{},
+				Browser:    &launcher.BrowserOptions{Storage: launcher.NewMemoryStorage(), PickFile: func(string) {}, SaveFile: tt.saveFile},
+			})
+			t.Cleanup(l.Close)
+			l.DropFiles([]launcher.File{{Name: "a.nes", Data: []byte("rom")}})
+			m := f.last()
+			waitFrames(t, m, 3)
+			l.Press(launcher.KeyBack)
+			if err := l.SaveState(); err == nil {
+				t.Fatalf("wrong error\ngot : nil\nwant: error")
+			}
+			if v := l.View(20); v.Message != tt.wantMessage {
+				t.Errorf("wrong message\ngot : %#v\nwant: %#v", v.Message, tt.wantMessage)
+			}
+		})
 	}
 }

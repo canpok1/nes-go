@@ -348,7 +348,8 @@ func (l *Launcher) Click(row int) {
 
 // Drop ... ウィンドウにファイルやフォルダを落としたときに呼ぶ。
 // フォルダなら ROM のフォルダにして中身を出し、.nes なら開く。どちらも無く、ゲーム中に .txt を落としたときは、
-// 入力スクリプトの再生のしかたを選ぶ画面を、.json（状態のファイル）を落としたときは読み込み方を選ぶ画面を出す
+// 入力スクリプトの再生のしかたを選ぶ画面を、.json（状態のファイル）を落としたときは読み込み方を選ぶ画面を出す。
+// .txt と .json を一緒に落としたときは、状態を読み込んでから入力スクリプトを再生する
 func (l *Launcher) Drop(paths []string) {
 	script, state := "", ""
 	for _, p := range paths {
@@ -374,6 +375,17 @@ func (l *Launcher) Drop(paths []string) {
 		if state == "" && hasExt(p, StateExt) {
 			state = p
 		}
+	}
+	if script != "" && state != "" && l.session != nil {
+		// 状態のファイルと入力スクリプトを一緒に落としたら、状態を読み込んでからスクリプトを再生する
+		l.showMenu()
+		data, err := os.ReadFile(state)
+		if err != nil {
+			l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(state), err)
+			return
+		}
+		l.loadStateAndPlay(filepath.Base(state), data, script)
+		return
 	}
 	if script == "" && state != "" {
 		if l.session == nil {
@@ -474,6 +486,8 @@ func (l *Launcher) replace(p *page) {
 }
 
 func (l *Launcher) back() {
+	// スクリプトのファイルを選ばずに戻ったら、先に読み込むはずだった状態は忘れる（あとで選んだスクリプトに付けない）
+	l.pendingState = nil
 	if len(l.pages) > 1 {
 		l.pages = l.pages[:len(l.pages)-1]
 		l.top().rebuild()
@@ -485,6 +499,7 @@ func (l *Launcher) back() {
 }
 
 func (l *Launcher) resetMenu() {
+	l.pendingState = nil
 	l.pages = nil
 	l.push(l.mainPage())
 }

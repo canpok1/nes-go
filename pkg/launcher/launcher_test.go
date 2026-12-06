@@ -46,7 +46,12 @@ func (m *fakeMachine) LoadState(data []byte) error {
 	if !m.inRender.Load() {
 		return errors.New("not at frame end")
 	}
-	if !strings.HasPrefix(string(data), "state:") {
+	switch {
+	case string(data) == "other-rom":
+		return fmt.Errorf("mismatch: %w", domain.ErrStateROMMismatch)
+	case string(data) == "new-version":
+		return fmt.Errorf("version: %w", domain.ErrStateVersion)
+	case !strings.HasPrefix(string(data), "state:"):
 		return fmt.Errorf("broken: %w", domain.ErrStateFormat)
 	}
 	m.mu.Lock()
