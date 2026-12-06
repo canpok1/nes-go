@@ -18,7 +18,7 @@ pkg/impl/             domain の interface の実装
 pkg/impl/component/   CPU / PPU / APU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、
                       BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・ミキサー・48 kHz への間引き）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
-pkg/frontend/         描画・入力。ebiten を使う（cmd だけが使う）
+pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが使う）
   renderer.go         ebiten による描画（domain.Renderer の実装）
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
   audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
