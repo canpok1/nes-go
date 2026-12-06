@@ -7,7 +7,7 @@
 ```
 cmd/nes-go/           本体。引数の ROM を読み、ebiten のウィンドウで動かす
 cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
-cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で保存する
+cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で、画面と音を MP4 で保存する
 pkg/domain/           NES 全体のループ（NES 構造体）、interface 定義、iNES ヘッダの解析、VRAM、
                       定数表（オペコード表・パレット）、実行ログ（Recorder）
 pkg/impl/             domain の interface の実装
@@ -22,7 +22,7 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   renderer.go         ebiten による描画（domain.Renderer の実装）
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
   audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
-pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink。ebiten を使わない
+pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink、画面と音を ffmpeg で MP4 にする VideoWriter。ebiten を使わない
                       （cmd/nes-headless とテストが使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
 pkg/mock_domain/      MockGen で生成した domain の interface のモック
@@ -68,19 +68,19 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2`・`NewAPU` のように **domain の interface 型を返す** |
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
-| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
+| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`・`AudioSink`（`WAVSink`・`VideoWriter`））と入力スクリプトの解析。`VideoWriter` だけは PATH 上の ffmpeg を子プロセスで動かし、一時ファイルを作る。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
 
 1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`APU`・`Renderer`・`Pad`・`AudioSink`（`ENABLE_AUDIO` のとき）を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
-3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る
+3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る（`-video` のときは `VideoWriter` が ffmpeg のエンコードを待つぶん遅くなる）
 4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）。OAMDMA で CPU が止まるサイクル（513 / 514。get / put の区別に `APU.CPUCycles` を使う）と DMC の DMA のサイクル（APU が `Bus.AddStallCycles` で伝える）は、Bus が数えて `Bus.TakeStallCycles` で CPU の命令のサイクル数に足す
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
 7. APU も `Run1Cycle` で前の命令のサイクル数だけ進む（`APU.Run`）。`$4000`〜`$4013`・`$4015`・`$4017` の書き込みと `$4015` の読み出しは Bus が APU へ渡す。フレーム割り込みは APU → `Bus.SendIRQ` → `CPU.ReceiveIRQ` で伝わり、CPU は IRQ 線が立っていて I = 0 なら命令の終わりで割り込む（レベルで受ける）
-8. `NES.AudioSink` があれば、APU は CPU サイクルごとのミキサーの出力をそのサンプルレートに間引き、512 サンプルずつ `AudioSink.Write` に渡す（端数は `APU.FlushAudio` で渡す）。`pkg/headless` の `WAVSink` は溜めて WAV に書き出す（`cmd/nes-headless -wav`）。`AudioSink` が無ければサンプルを作らない
+8. `NES.AudioSink` があれば、APU は CPU サイクルごとのミキサーの出力をそのサンプルレートに間引き、512 サンプルずつ `AudioSink.Write` に渡す（端数は `APU.FlushAudio` で渡す）。`pkg/headless` の `WAVSink` は溜めて WAV に書き出す（`cmd/nes-headless -wav`）。`VideoWriter` も音を溜め、フレームごとに ffmpeg へ流した映像と最後にまとめて MP4 にする（`cmd/nes-headless -video`）。`AudioSink` が無ければサンプルを作らない
 
 ## 実行ログ（Recorder）
 

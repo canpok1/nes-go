@@ -71,6 +71,8 @@ go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
 | `-watch 0x0770,0x075F` | PNG を保存するときに、CPU のアドレスの値をログに出す（ゲームの状態の確認用） |
 | `-cpuprofile <パス>` | CPU プロファイルを書き出す（`go tool pprof` で読む。性能の調査用） |
 | `-wav <パス>` | 音を WAV（48 kHz・16 ビット・モノラル）で保存する。省略すると音のサンプルを作らない |
+| `-video <パス>` | 画面と音を MP4（H.264・AAC、約 60.1fps）で保存する。[ffmpeg](https://ffmpeg.org/) が要る（下記） |
+| `-video-scale N` | `-video` の画面を N 倍に拡大する（既定 3 = 768x720。ドットがぼやけないよう最近傍で拡大する） |
 
 入力スクリプトは1行に「フレーム数 ボタン...」を書く（`pkg/headless/script.go`）。ボタンは `A` `B` `SELECT` `START` `UP` `DOWN` `LEFT` `RIGHT`、何も押さない行は `-`。`#` 以降はコメント。
 
@@ -82,6 +84,18 @@ go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
 
 - フレームは PPU がスキャンライン 240 に達した回数で数える（`-shots` などの番号は 1 始まり）。パッドの状態は各フレームを描いた直後に、次のフレームのぶんを読む（[architecture.md](./architecture.md#実行フロー)）。そのため 1 フレーム目は何も押しておらず、スクリプトの1行目は 2 フレーム目から効く
 - 市販ゲームの ROM はリポジトリに入れない。手元の ROM のパスを渡す
+
+### 動画で保存する（`-video`）
+
+入力スクリプトで動かした様子を、画面と音の入った MP4 で見られる。
+
+```bash
+go run ./cmd/nes-headless -input <入力スクリプト> -video /tmp/play.mp4 <ROMファイルのパス>
+```
+
+- [ffmpeg](https://ffmpeg.org/)（H.264 の libx264 と AAC を含むもの）を PATH に入れておく。macOS は `brew install ffmpeg`、Ubuntu は `sudo apt install ffmpeg`。見つからないときは ROM を動かす前にエラーで止まる
+- 画面はフレームごとに ffmpeg へ流して一時ファイルにし、音は終わるまでメモリに溜めて、最後に1つの MP4 にまとめる（`pkg/headless/video.go`）。ffmpeg のエンコードを待つので、`-video` を付けないときより遅くなる
+- テストは ffmpeg を使わない（テストのバイナリを ffmpeg の代わりに動かして、渡すデータと引数を確かめる）。ffmpeg が無くても `make test` は通る
 
 ## 開発ルールを強制するツール
 
