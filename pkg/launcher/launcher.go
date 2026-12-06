@@ -617,6 +617,7 @@ func (l *Launcher) scriptChoicePage(path string) *page {
 		p.title = fmt.Sprintf("Play %v (%v frames)", name, script.TotalFrames())
 		play := func(fromPowerOn bool) func() {
 			return func() {
+				l.message = ""
 				if err := l.PlayScript(script, fromPowerOn); err != nil {
 					// ROM を開き直せなかったときは open が出したメッセージを残す
 					if l.message == "" {
