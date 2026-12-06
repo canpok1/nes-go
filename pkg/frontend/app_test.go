@@ -111,3 +111,21 @@ func TestDroppedPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestPlaybackLabel(t *testing.T) {
+	tests := []struct {
+		name  string
+		frame int
+		total int
+		want  string
+	}{
+		{name: "when script is playing, show frame and total", frame: 12, total: 300, want: "SCRIPT 12/300 (Esc: menu)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := playbackLabel(tt.frame, tt.total); got != tt.want {
+				t.Errorf("wrong label\ngot : %#v\nwant: %#v", got, tt.want)
+			}
+		})
+	}
+}

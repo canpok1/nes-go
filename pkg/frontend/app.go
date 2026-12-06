@@ -200,9 +200,19 @@ func (a *App) Draw(screen *ebiten.Image) {
 		if a.renderer.enableDebugPrint {
 			ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
 		}
+		if playing, frame, total := l.Playback(); playing {
+			// 入力スクリプトを再生しているあいだは、右上に進み具合を出す（キーの操作は効かない）
+			label := playbackLabel(frame, total)
+			ebitenutil.DebugPrintAt(screen, label, appWidth-len(label)*charWidth-4, 0)
+		}
 		return
 	}
 	drawMenu(screen, l)
+}
+
+// playbackLabel ... 入力スクリプトを再生しているあいだ、画面の右上に出す文字
+func playbackLabel(frame, total int) string {
+	return fmt.Sprintf("SCRIPT %d/%d (Esc: menu)", frame, total)
 }
 
 // menuRows ... メニューの項目を並べられる行数

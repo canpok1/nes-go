@@ -1,10 +1,12 @@
 package launcher_test
 
 import (
+	"fmt"
 	"nes-go/pkg/launcher"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -122,6 +124,42 @@ func TestListFiles(t *testing.T) {
 				if e.Path != filepath.Join(dir, e.Name) {
 					t.Errorf("wrong path\ngot : %#v\nwant: %#v", e.Path, filepath.Join(dir, e.Name))
 				}
+			}
+		})
+	}
+}
+
+func TestLoadScript(t *testing.T) {
+	tests := []struct {
+		name       string
+		content    *string // nil ならファイルを作らない
+		wantFrames int
+		wantErr    string // 空ならエラーにならない。%s はファイルのパス
+	}{
+		{name: "when script is valid, return it", content: strPtr("10 A\n5 -\n"), wantFrames: 15},
+		{name: "when file does not exist, return error", content: nil, wantErr: "failed to open script; path: %s: "},
+		{name: "when script is broken, return error", content: strPtr("x\n"), wantErr: "failed to parse script; path: %s: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "s.txt")
+			if tt.content != nil {
+				if err := os.WriteFile(path, []byte(*tt.content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script, err := launcher.LoadScript(path)
+			if tt.wantErr != "" {
+				if want := fmt.Sprintf(tt.wantErr, path); err == nil || !strings.HasPrefix(err.Error(), want) {
+					t.Errorf("wrong error\ngot : %v\nwant: starts with %v", err, want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("failed to load\nerr: %v", err)
+			}
+			if got := script.TotalFrames(); got != tt.wantFrames {
+				t.Errorf("wrong frames\ngot : %v\nwant: %v", got, tt.wantFrames)
 			}
 		})
 	}

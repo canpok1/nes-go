@@ -1,8 +1,10 @@
 package launcher
 
 import (
+	"errors"
 	"fmt"
 	"nes-go/pkg/domain"
+	"nes-go/pkg/headless"
 	"nes-go/pkg/log"
 	"os"
 	"path/filepath"
@@ -80,6 +82,7 @@ type View struct {
 // メソッドはすべてフロントエンドのゲームループ（1つの goroutine）から呼ぶ
 type Launcher struct {
 	opts         Options
+	pad          *headless.PlaybackPad // 1P。手の操作（Options.Pad）と入力スクリプトの再生を切り替える
 	config       *Config
 	configBroken bool // 設定ファイルを読めなかった。直せるよう、上書きしない
 
@@ -93,7 +96,7 @@ type Launcher struct {
 
 // New ... 設定を読み、最初のメニューを開いた状態の Launcher を作る
 func New(opts Options) *Launcher {
-	l := &Launcher{opts: opts, config: &Config{}, visible: true, rows: 1}
+	l := &Launcher{opts: opts, pad: headless.NewPlaybackPad(opts.Pad), config: &Config{}, visible: true, rows: 1}
 	if opts.ConfigPath != "" {
 		c, err := LoadConfig(opts.ConfigPath)
 		if err != nil {
@@ -135,15 +138,50 @@ func (l *Launcher) QuitRequested() bool {
 }
 
 // Open ... romPath の ROM を最初から動かす。動かしている ROM があれば止めてから開く。
-// 開けたらメニューを閉じ、最近使った ROM に入れる
+// 開けたらメニューを閉じ、最近使った ROM に入れる。再生していた入力スクリプトはやめる
 func (l *Launcher) Open(romPath string) error {
+	return l.open(romPath, nil)
+}
+
+// PlayScript ... 入力スクリプトを再生する。fromPowerOn なら ROM を最初から動かし直して、電源を入れた直後から再生する
+// （cmd/nes-headless で再生したときと同じ入力になる）。そうでなければ、ゲームの続きの次のフレームから再生する。
+// ROM を開き直せなかったときは、メニューに open のメッセージを出したままエラーを返す。
+// 再生が終わると手の操作に戻る。メニューは閉じる
+func (l *Launcher) PlayScript(script *headless.Script, fromPowerOn bool) error {
+	if l.session == nil {
+		return errors.New("failed to play script, rom is not running")
+	}
+	if fromPowerOn {
+		return l.open(l.session.romPath, script)
+	}
+	l.pad.Play(script)
+	l.message = ""
+	l.hideMenu()
+	return nil
+}
+
+// StopScript ... 入力スクリプトの再生をやめ、次のフレームから手の操作に戻る
+func (l *Launcher) StopScript() {
+	l.pad.Stop()
+}
+
+// Playback ... 入力スクリプトを再生しているか、再生中ならスクリプトの何フレーム目か（まだ始まっていなければ 0）と全体のフレーム数
+func (l *Launcher) Playback() (playing bool, frame int, total int) {
+	if l.session == nil {
+		return false, 0, 0
+	}
+	return l.pad.Progress()
+}
+
+// open ... romPath の ROM を最初から動かす。script が nil でなければ、電源を入れた直後から再生する
+func (l *Launcher) open(romPath string, script *headless.Script) error {
 	if abs, err := filepath.Abs(romPath); err == nil {
 		romPath = abs
 	}
 
 	// 開けなかったときに動いている ROM へ戻れるよう、先に新しい ROM を読んでから前の ROM を止める
 	s := newSession(romPath)
-	m := l.opts.NewMachine(l.opts.Pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
+	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
 	if err := m.Setup(romPath); err != nil {
 		l.message = fmt.Sprintf("Failed to open %v: %v", filepath.Base(romPath), err)
 		if _, statErr := os.Stat(romPath); os.IsNotExist(statErr) {
@@ -154,6 +192,8 @@ func (l *Launcher) Open(romPath string) error {
 		return fmt.Errorf("failed to open rom; path: %v: %w", romPath, err)
 	}
 	l.stopSession()
+	// パッドは前の ROM と共用なので、前の ROM を止めてから再生を切り替える
+	l.pad.Reset(script)
 	log.Info("rom: %v", romPath)
 	s.start(m)
 	l.session = s
@@ -244,8 +284,10 @@ func (l *Launcher) Click(row int) {
 }
 
 // Drop ... ウィンドウにファイルやフォルダを落としたときに呼ぶ。
-// フォルダなら ROM のフォルダにして中身を出し、.nes なら開く
+// フォルダなら ROM のフォルダにして中身を出し、.nes なら開く。どちらも無く、ゲーム中に .txt を落としたときは、
+// 入力スクリプトの再生のしかたを選ぶ画面を出す
 func (l *Launcher) Drop(paths []string) {
+	script := ""
 	for _, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {
@@ -263,9 +305,22 @@ func (l *Launcher) Drop(paths []string) {
 			_ = l.Open(p)
 			return
 		}
+		if script == "" && hasExt(p, ScriptExt) {
+			script = p
+		}
+	}
+	if script != "" {
+		if l.session == nil {
+			l.message = fmt.Sprintf("Open a ROM before playing an input script (%v)", filepath.Base(script))
+			l.showMenu()
+			return
+		}
+		l.showMenu()
+		l.push(l.scriptChoicePage(script))
+		return
 	}
 	if len(paths) > 0 {
-		l.message = fmt.Sprintf("Unsupported file: %v (drop a %v file or a folder)", filepath.Base(paths[0]), ROMExt)
+		l.message = fmt.Sprintf("Unsupported file: %v (drop a %v file, a folder or a %v input script)", filepath.Base(paths[0]), ROMExt, ScriptExt)
 		l.showMenu()
 	}
 }
@@ -429,6 +484,13 @@ func (l *Launcher) mainPage() *page {
 			p.title = "nes-go - " + filepath.Base(l.session.romPath)
 			p.add("Resume", l.hideMenu)
 			p.add("Power cycle (restart this ROM)", l.openAction(l.session.romPath))
+			if playing, frame, total := l.pad.Progress(); playing {
+				p.add(fmt.Sprintf("Stop input script (%v/%v)", frame, total), func() {
+					l.StopScript()
+					l.hideMenu()
+				})
+			}
+			p.add("Play input script...", func() { l.push(l.scriptsPage()) })
 		}
 		if len(l.config.RecentROMs) > 0 {
 			p.add("Recent ROMs", func() { l.push(l.recentPage()) })
@@ -436,7 +498,7 @@ func (l *Launcher) mainPage() *page {
 		if l.config.ROMDir != "" {
 			p.add("ROM folder: "+l.config.ROMDir, func() { l.push(l.folderPage()) })
 		}
-		p.add("Browse files...", func() { l.push(l.browsePage(l.browseStart())) })
+		p.add("Browse files...", func() { l.push(l.browsePage(l.browseStart(), browseROM)) })
 		p.add("Quit", func() { l.quit = true })
 	}}
 }
@@ -457,7 +519,7 @@ func (l *Launcher) folderPage() *page {
 	return &page{build: func(p *page) {
 		dir := l.config.ROMDir
 		p.title = "ROM folder: " + dir
-		p.add("[Change folder...]", func() { l.push(l.browsePage(dir)) })
+		p.add("[Change folder...]", func() { l.push(l.browsePage(dir, browseROM)) })
 		files, err := ListFiles(dir, ROMExt)
 		if err != nil {
 			p.add(fmt.Sprintf("(cannot read: %v)", err), nil)
@@ -472,33 +534,101 @@ func (l *Launcher) folderPage() *page {
 	}}
 }
 
-func (l *Launcher) browsePage(dir string) *page {
+// browseKind ... フォルダをたどる画面で何を選ぶか
+type browseKind int
+
+const (
+	browseROM    browseKind = iota // ROM を選んで開く。いま見ているフォルダを ROM のフォルダにもできる
+	browseScript                   // 入力スクリプトを選んで再生する
+)
+
+func (l *Launcher) browsePage(dir string, kind browseKind) *page {
 	return &page{build: func(p *page) {
 		p.title = dir
-		p.add("[Use this folder as the ROM folder]", func() {
-			l.setROMDir(dir)
-			l.back()
-			// 「ROM folder」の画面から来たときはその画面に、メインの画面から来たときは新しく出す ROM の一覧に移る
-			if len(l.pages) > 1 {
-				return
-			}
-			l.push(l.folderPage())
-		})
-		if parent := filepath.Dir(dir); parent != dir {
-			p.add("../", func() { l.replace(l.browsePage(parent)) })
+		ext := ROMExt
+		if kind == browseScript {
+			ext = ScriptExt
+		} else {
+			p.add("[Use this folder as the ROM folder]", func() {
+				l.setROMDir(dir)
+				l.back()
+				// 「ROM folder」の画面から来たときはその画面に、メインの画面から来たときは新しく出す ROM の一覧に移る
+				if len(l.pages) > 1 {
+					return
+				}
+				l.push(l.folderPage())
+			})
 		}
-		ents, err := ListDir(dir, ROMExt)
+		if parent := filepath.Dir(dir); parent != dir {
+			p.add("../", func() { l.replace(l.browsePage(parent, kind)) })
+		}
+		ents, err := ListDir(dir, ext)
 		if err != nil {
 			p.add(fmt.Sprintf("(cannot read: %v)", err), nil)
 			return
 		}
 		for _, e := range ents {
+			path := e.Path
 			if e.IsDir {
-				path := e.Path
-				p.add(e.Name+"/", func() { l.replace(l.browsePage(path)) })
+				p.add(e.Name+"/", func() { l.replace(l.browsePage(path, kind)) })
 				continue
 			}
-			p.add(e.Name, l.openAction(e.Path))
+			if kind == browseScript {
+				p.add(e.Name, func() { l.push(l.scriptChoicePage(path)) })
+				continue
+			}
+			p.add(e.Name, l.openAction(path))
 		}
+	}}
+}
+
+// scriptsPage ... 動かしている ROM と同じフォルダの入力スクリプトの一覧
+func (l *Launcher) scriptsPage() *page {
+	return &page{build: func(p *page) {
+		dir := filepath.Dir(l.ROMPath())
+		p.title = "Input scripts: " + dir
+		p.add("[Browse...]", func() { l.push(l.browsePage(dir, browseScript)) })
+		files, err := ListFiles(dir, ScriptExt)
+		if err != nil {
+			p.add(fmt.Sprintf("(cannot read: %v)", err), nil)
+			return
+		}
+		for _, f := range files {
+			path := f.Path
+			p.add(f.Name, func() { l.push(l.scriptChoicePage(path)) })
+		}
+		if len(files) == 0 {
+			p.add(fmt.Sprintf("(no %v files)", ScriptExt), nil)
+		}
+	}}
+}
+
+// scriptChoicePage ... 入力スクリプトを電源を入れた直後から再生するか、ゲームの続きから再生するかを選ぶ画面
+func (l *Launcher) scriptChoicePage(path string) *page {
+	return &page{build: func(p *page) {
+		name := filepath.Base(path)
+		script, err := LoadScript(path)
+		if err != nil {
+			p.title = "Cannot read " + name
+			p.add(fmt.Sprintf("(%v)", err), nil)
+			p.add("Cancel", l.back)
+			return
+		}
+		p.title = fmt.Sprintf("Play %v (%v frames)", name, script.TotalFrames())
+		play := func(fromPowerOn bool) func() {
+			return func() {
+				l.message = ""
+				if err := l.PlayScript(script, fromPowerOn); err != nil {
+					// ROM を開き直せなかったときは open が出したメッセージを残す
+					if l.message == "" {
+						l.message = fmt.Sprintf("Failed to play %v: %v", name, err)
+					}
+					log.Warn("%v", err)
+				}
+			}
+		}
+		p.add("From power-on (restart the ROM, then play)", play(true))
+		p.add("From now (continue the game)", play(false))
+		p.add("Cancel", l.back)
 	}}
 }

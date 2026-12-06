@@ -3,6 +3,7 @@ paths:
   - "pkg/frontend/pad*.go"
   - "pkg/domain/pad*.go"
   - "pkg/headless/script*.go"
+  - "pkg/headless/playback*.go"
   - "test/roms/input-test/*.s"
 ---
 

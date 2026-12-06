@@ -24,9 +24,9 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
   app.go              ウィンドウ（ebiten.Game の実装）。ゲームの画面にメニューを重ねて描き、キー・マウス・ドラッグ&ドロップを pkg/launcher に渡す
 pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
-                      ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
+                      ゲーム中の入力スクリプトの再生（pkg/headless の PlaybackPad）。ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
 pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink、画面と音を ffmpeg で MP4 にする VideoWriter。ebiten を使わない
-                      （cmd/nes-headless とテストが使う）
+                      （cmd/nes-headless とテストが使う）。手の操作と入力スクリプトの再生を切り替える PlaybackPad（pkg/launcher が使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
 pkg/mock_domain/      MockGen で生成した domain の interface のモック
 test/it/              結合テスト（nestest の実行ログ照合など）
@@ -44,6 +44,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
    │            ├────────────────────────────────────────────────────→ pkg/domain, pkg/log
    │            └──→ pkg/launcher
    ├────→ pkg/launcher ──────────────────────────────────────────────→ pkg/domain, pkg/log
+   │            └──→ pkg/headless
    └────→ pkg/headless ──────────────────────────────────────────────→ pkg/domain
 ```
 
@@ -74,8 +75,8 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2`・`NewAPU` のように **domain の interface 型を返す** |
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
-| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`・`AudioSink`（`WAVSink`・`VideoWriter`））と入力スクリプトの解析。`VideoWriter` だけは PATH 上の ffmpeg を子プロセスで動かし、一時ファイルを作る。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
-| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、設定ファイル。描き方とキーの割り当ては `pkg/frontend/app.go` が持つ |
+| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`（`ScriptPad`・`PlaybackPad`）・`AudioSink`（`WAVSink`・`VideoWriter`））と入力スクリプトの解析。`PlaybackPad` は手で操作するパッドを包んで入力スクリプトの再生と切り替える（キーボードは包んだパッドが読む）。`VideoWriter` だけは PATH 上の ffmpeg を子プロセスで動かし、一時ファイルを作る。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
+| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、設定ファイル。描き方とキーの割り当ては `pkg/frontend/app.go` が持つ |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
@@ -83,6 +84,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 1. `cmd/nes-go/main.go` が `frontend.App`（ウィンドウ）・`Pad`・`AudioSink`（`ENABLE_AUDIO` のとき）と、`Bus`・`CPU`・`PPU`・`APU` を組み立てて `domain.NES` を作る関数（`launcher.MachineFactory`）を作り、`launcher.Launcher` に渡す。引数に ROM があれば `Launcher.Open` ですぐに動かし、`App.Run` で ebiten のゲームループを始める（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
     - ROM を開くたびに（メニューで選ぶ・ドラッグ&ドロップ・Power cycle）、`Launcher` は動いている NES を止めてから、`MachineFactory` で新しい `domain.NES` を作って `Setup` し、goroutine で `Run1Cycle` を回す。`AudioSink`（audio.Context はプロセスに1つ）と `Pad` は使い回す
     - メニューを開いているあいだは、`Launcher` が `Renderer` を包んだもの（`gatedRenderer`）が、フレームを渡したあとで待つので NES が一時停止する。止めるときは待っている `Render` がエラーを返し、goroutine が終わる。`Run1Cycle` のエラーや panic は goroutine の中で受け止め、メニューにメッセージを出す
+    - 1P のパッドは `headless.PlaybackPad` で包んで渡す。メニューで入力スクリプトを選ぶと、次のフレームの区切り（`Pad.Load`）からスクリプトの入力を返し、最後まで再生すると手の操作に戻る（フレームの途中で入力の出どころを変えないため、`Play`・`Stop` は次の `Load` で切り替える）。「From power-on」は ROM を開き直してから最初のフレームで再生を始めるので、`cmd/nes-headless -input` と同じ入力になる。「From now」はゲームの続きの次のフレームから始める
     - `NES.Run`（goroutine で `Run1Cycle` を回し、メインの goroutine で `Renderer.Run` を呼ぶ）は `cmd/nes-go` では使わない
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
 3. `Run1Cycle` は `Launcher` の goroutine で回り、メインの goroutine は `App.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `App.Draw` がそれを画面に描き、メニューを開いていれば重ねて描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る（`-video` のときは `VideoWriter` が ffmpeg のエンコードを待つぶん遅くなる）
