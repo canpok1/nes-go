@@ -22,6 +22,14 @@ xattr -d com.apple.quarantine ./nes-go
 ./nes-go <ROMファイルのパス>
 ```
 
+Windows では、コマンドプロンプトか PowerShell から ROM のパスを引数にして起動します（ダブルクリックでは ROM を指定できず、何も表示されずに終了します）。
+
+```
+nes-go.exe <ROMファイルのパス>
+```
+
+Linux 版は GL / X11 のライブラリ（`libgl1`・`libx11-6` など。デスクトップ環境なら通常入っている）が必要です。
+
 ブランチ（master・作業ブランチ）へ push するたびにスナップショットもビルドされ、Actions の実行結果ページの Artifacts（`nes-go`）から取得できます。
 
 ## リリース手順

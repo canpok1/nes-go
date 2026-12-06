@@ -48,7 +48,6 @@ go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
 - golangci-lint v2.15.0 は Go 1.26 以上を要する。手元の Go が古くても、Go のツールチェーン自動切り替えで新しい Go が取得される
 - Linux で `make check`（vet・lint）と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（`pkg/frontend` と `cmd` の ebiten の cgo を型検査・ビルドするため）。画面（Xvfb）は要らない
 
-README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` は存在しない。
 
 ## 開発ルールを強制するツール
 
