@@ -69,6 +69,9 @@ archives:
     files:
       - README.md
       - LICENSE
+      # メニューのフォント（M PLUS 1p）は実行ファイルに埋め込んで配るので、OFL に従ってライセンス文を添える
+      - src: pkg/frontend/fonts/mplus1p/OFL.txt
+        dst: licenses/M-PLUS-1p-OFL.txt
 
 checksum:
   name_template: checksums.txt
