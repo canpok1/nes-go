@@ -16,7 +16,7 @@ type cpuState struct {
 }
 
 // newUnofficialTestInstruction は opcode の命令を、memory を読み書きする Bus につないで作る
-func newUnofficialTestInstruction(t *testing.T, opcode domain.Opcode, before cpuState, memory map[domain.Address]byte) (Instruction, *component.CPURegisters) {
+func newUnofficialTestInstruction(t *testing.T, opcode domain.Opcode, before cpuState, memory map[domain.Address]byte) (Instruction, *component.CPURegisters, *domain.Recorder) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	bus := mock_domain.NewMockBus(ctrl)
@@ -34,8 +34,9 @@ func newUnofficialTestInstruction(t *testing.T, opcode domain.Opcode, before cpu
 	r.PC = 0x8001 // オペコードを読んだ直後
 
 	ocp := domain.OpcodeProps[opcode]
-	f := Factory{Registers: r, Bus: bus, Recorder: &domain.Recorder{}}
-	return f.Make(&ocp), r
+	rec := &domain.Recorder{}
+	f := Factory{Registers: r, Bus: bus, Recorder: rec}
+	return f.Make(&ocp), r, rec
 }
 
 func TestUnofficialInstructions(t *testing.T) {
@@ -175,6 +176,77 @@ func TestUnofficialInstructions(t *testing.T) {
 			wantCycle:  5,
 			wantMemory: map[domain.Address]byte{0x0701: 0x00},
 		},
+		{
+			name:   "when ANC 0x2B results zero, set Z and clear C",
+			opcode: 0x2B, op: []byte{0x0F},
+			before:    cpuState{A: 0xF0, S: 0xFD, P: 0x25},
+			want:      cpuState{A: 0x00, S: 0xFD, P: 0x26},
+			wantCycle: 2,
+		},
+		{
+			name:   "when ALR results zero, set Z",
+			opcode: 0x4B, op: []byte{0x01},
+			before:    cpuState{A: 0x01, S: 0xFD, P: 0x24},
+			want:      cpuState{A: 0x00, S: 0xFD, P: 0x27},
+			wantCycle: 2,
+		},
+		{
+			name:   "when ARR results zero, set Z",
+			opcode: 0x6B, op: []byte{0x00},
+			before:    cpuState{A: 0xFF, S: 0xFD, P: 0x24},
+			want:      cpuState{A: 0x00, S: 0xFD, P: 0x26},
+			wantCycle: 2,
+		},
+		{
+			name:   "when XAA results negative, set N",
+			opcode: 0x8B, op: []byte{0xF0},
+			before:    cpuState{A: 0x00, X: 0x80, S: 0xFD, P: 0x24},
+			want:      cpuState{A: 0x80, X: 0x80, S: 0xFD, P: 0xA4},
+			wantCycle: 2,
+		},
+		{
+			name:   "when AXS results zero, set Z and C",
+			opcode: 0xCB, op: []byte{0x07},
+			before:    cpuState{A: 0x0F, X: 0x07, S: 0xFD, P: 0x24},
+			want:      cpuState{A: 0x0F, X: 0x00, S: 0xFD, P: 0x27},
+			wantCycle: 2,
+		},
+		{
+			name:   "when LAS results zero, set Z",
+			opcode: 0xBB, op: []byte{0x00, 0x03},
+			before:    cpuState{Y: 0x00, S: 0x0F, P: 0x24},
+			memory:    map[domain.Address]byte{0x0300: 0xF0},
+			want:      cpuState{A: 0x00, X: 0x00, S: 0x00, P: 0x26},
+			wantCycle: 4,
+		},
+		{
+			// $04F0 + $20 = $0510 でページをまたぐ。書く値は Y AND ($04 + 1) = $05 で、上位バイトも $05 になる
+			name:   "when SHY crosses page, high byte of address becomes the stored value",
+			opcode: 0x9C, op: []byte{0xF0, 0x04},
+			before:     cpuState{X: 0x20, Y: 0x0F, S: 0xFD, P: 0x24},
+			want:       cpuState{X: 0x20, Y: 0x0F, S: 0xFD, P: 0x24},
+			wantCycle:  5,
+			wantMemory: map[domain.Address]byte{0x0510: 0x05},
+		},
+		{
+			// ($10) = $06F0、+ Y = $0710 でページをまたぐ。書く値は A AND X AND ($06 + 1) = $03
+			name:   "when AHX indirect indexed crosses page, high byte of address becomes the stored value",
+			opcode: 0x93, op: []byte{0x10},
+			before:     cpuState{A: 0x0F, X: 0x33, Y: 0x20, S: 0xFD, P: 0x24},
+			memory:     map[domain.Address]byte{0x0010: 0xF0, 0x0011: 0x06},
+			want:       cpuState{A: 0x0F, X: 0x33, Y: 0x20, S: 0xFD, P: 0x24},
+			wantCycle:  6,
+			wantMemory: map[domain.Address]byte{0x0310: 0x03},
+		},
+		{
+			// $02F0 + $20 = $0310 でページをまたぐ。書く値は A AND X AND ($02 + 1) = $03
+			name:   "when TAS crosses page, high byte of address becomes the stored value",
+			opcode: 0x9B, op: []byte{0xF0, 0x02},
+			before:     cpuState{A: 0xFF, X: 0x07, Y: 0x20, S: 0xFD, P: 0x24},
+			want:       cpuState{A: 0xFF, X: 0x07, Y: 0x20, S: 0x07, P: 0x24},
+			wantCycle:  5,
+			wantMemory: map[domain.Address]byte{0x0310: 0x03},
+		},
 	}
 
 	for _, tt := range tests {
@@ -183,11 +255,16 @@ func TestUnofficialInstructions(t *testing.T) {
 			for k, v := range tt.memory {
 				memory[k] = v
 			}
-			ins, r := newUnofficialTestInstruction(t, tt.opcode, tt.before, memory)
+			ins, r, rec := newUnofficialTestInstruction(t, tt.opcode, tt.before, memory)
 
 			cycle, err := ins.Execute(tt.op)
 			if err != nil {
 				t.Fatalf("failed to execute\nerr: %v", err)
+			}
+
+			// 実行ログ（nestest 形式）に出るニーモニック
+			if got, want := rec.Mnemonic, domain.OpcodeProps[tt.opcode].Mnemonic; got != want {
+				t.Errorf("wrong recorder mnemonic\ngot : %v\nwant: %v", got, want)
 			}
 
 			got := cpuState{A: r.A, X: r.X, Y: r.Y, S: r.S, P: r.P.ToByte()}
@@ -207,24 +284,36 @@ func TestUnofficialInstructions(t *testing.T) {
 }
 
 func TestSTPKeepsPC(t *testing.T) {
+	// STP は止まった状態を表すため、PC をこの命令の先頭に戻す
 	tests := []struct {
 		name   string
 		opcode domain.Opcode
-		wantPC uint16
 	}{
-		// STP は止まった状態を表すため、PC をこの命令の先頭に戻す
-		{name: "when STP 0x02 is executed, PC returns to the opcode", opcode: 0x02, wantPC: 0x8000},
-		{name: "when STP 0xF2 is executed, PC returns to the opcode", opcode: 0xF2, wantPC: 0x8000},
+		{name: "when STP 0x02 is executed, PC returns to the opcode", opcode: 0x02},
+		{name: "when STP 0x12 is executed, PC returns to the opcode", opcode: 0x12},
+		{name: "when STP 0x22 is executed, PC returns to the opcode", opcode: 0x22},
+		{name: "when STP 0x32 is executed, PC returns to the opcode", opcode: 0x32},
+		{name: "when STP 0x42 is executed, PC returns to the opcode", opcode: 0x42},
+		{name: "when STP 0x52 is executed, PC returns to the opcode", opcode: 0x52},
+		{name: "when STP 0x62 is executed, PC returns to the opcode", opcode: 0x62},
+		{name: "when STP 0x72 is executed, PC returns to the opcode", opcode: 0x72},
+		{name: "when STP 0x92 is executed, PC returns to the opcode", opcode: 0x92},
+		{name: "when STP 0xB2 is executed, PC returns to the opcode", opcode: 0xB2},
+		{name: "when STP 0xD2 is executed, PC returns to the opcode", opcode: 0xD2},
+		{name: "when STP 0xF2 is executed, PC returns to the opcode", opcode: 0xF2},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ins, r := newUnofficialTestInstruction(t, tt.opcode, cpuState{S: 0xFD, P: 0x24}, map[domain.Address]byte{})
+			if got := domain.OpcodeProps[tt.opcode].Mnemonic; got != domain.STP {
+				t.Fatalf("wrong mnemonic\ngot : %v\nwant: %v", got, domain.STP)
+			}
+			ins, r, _ := newUnofficialTestInstruction(t, tt.opcode, cpuState{S: 0xFD, P: 0x24}, map[domain.Address]byte{})
 			if _, err := ins.Execute(nil); err != nil {
 				t.Fatalf("failed to execute\nerr: %v", err)
 			}
-			if r.PC != tt.wantPC {
-				t.Errorf("wrong PC\ngot : %#04x\nwant: %#04x", r.PC, tt.wantPC)
+			if r.PC != 0x8000 {
+				t.Errorf("wrong PC\ngot : %#04x\nwant: %#04x", r.PC, 0x8000)
 			}
 		})
 	}
