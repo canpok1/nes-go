@@ -443,6 +443,7 @@ func TestLauncherDrop(t *testing.T) {
 		wantROMDir  string
 		wantTitle   string
 		wantMessage bool
+		also        string // 一緒に落とすもの（drop のあとに並ぶ）
 	}{
 		{
 			name:        "when rom is dropped, open it",
@@ -456,6 +457,12 @@ func TestLauncherDrop(t *testing.T) {
 			wantTitle:  "ROM folder: ",
 		},
 		{
+			name:        "when script and rom are dropped together, open the rom",
+			drop:        "roms/readme.txt",
+			also:        "roms/a.nes",
+			wantRunning: true,
+		},
+		{
 			name:        "when unsupported file is dropped, show message",
 			drop:        "roms/readme.txt",
 			wantMessage: true,
@@ -467,7 +474,11 @@ func TestLauncherDrop(t *testing.T) {
 			dir := t.TempDir()
 			makeTree(t, dir, "roms/a.nes", "roms/b.nes", "roms/readme.txt")
 			l := newLauncher(t, dir, &fakeFactory{}, nil)
-			l.Drop([]string{filepath.Join(dir, filepath.FromSlash(tt.drop))})
+			paths := []string{filepath.Join(dir, filepath.FromSlash(tt.drop))}
+			if tt.also != "" {
+				paths = append(paths, filepath.Join(dir, filepath.FromSlash(tt.also)))
+			}
+			l.Drop(paths)
 
 			if l.Running() != tt.wantRunning {
 				t.Errorf("wrong running\ngot : %v\nwant: %v", l.Running(), tt.wantRunning)
@@ -935,14 +946,47 @@ func writeFile(t *testing.T, path, content string) {
 
 func TestLauncherStopScript(t *testing.T) {
 	tests := []struct {
-		name string
+		name        string
+		stop        func(t *testing.T, l *launcher.Launcher, dir string)
+		wantVisible bool
 	}{
-		{name: "when stop input script is chosen, stop playing and close menu"},
+		{
+			name: "when stop input script is chosen, stop playing and close menu",
+			stop: func(t *testing.T, l *launcher.Launcher, dir string) {
+				l.Press(launcher.KeyBack)
+				items := l.View(20).Items
+				if len(items) < 3 || !strings.HasPrefix(items[2], "Stop input script (") || !strings.HasSuffix(items[2], "/1000000)") {
+					t.Fatalf("wrong items\ngot : %#v\nwant: Stop input script (n/1000000) at 3rd", items)
+				}
+				l.Press(launcher.KeyDown)
+				l.Press(launcher.KeyDown)
+				l.Press(launcher.KeyEnter)
+			},
+		},
+		{
+			name: "when another rom is opened, stop playing",
+			stop: func(t *testing.T, l *launcher.Launcher, dir string) {
+				if err := l.Open(filepath.Join(dir, "b.nes")); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "when rom cannot be opened, keep playing",
+			stop: func(t *testing.T, l *launcher.Launcher, dir string) {
+				_ = l.Open(filepath.Join(dir, "broken.nes"))
+				if playing, _, _ := l.Playback(); !playing {
+					t.Errorf("wrong playing\ngot : false\nwant: true")
+				}
+				l.StopScript()
+				l.Press(launcher.KeyBack)
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			makeTree(t, dir, "a.nes")
+			makeTree(t, dir, "a.nes", "b.nes", "broken.nes")
 			f := &fakeFactory{}
 			l := newLauncher(t, dir, f, nil)
 			if err := l.Open(filepath.Join(dir, "a.nes")); err != nil {
@@ -953,16 +997,49 @@ func TestLauncherStopScript(t *testing.T) {
 			}
 			waitFrames(t, f.last(), 3)
 
-			l.Press(launcher.KeyBack)
-			items := l.View(20).Items
-			if len(items) < 3 || !strings.HasPrefix(items[2], "Stop input script (") || !strings.HasSuffix(items[2], "/1000000)") {
-				t.Fatalf("wrong items\ngot : %#v\nwant: Stop input script (n/1000000) at 3rd", items)
+			tt.stop(t, l, dir)
+			if playing, _, _ := l.Playback(); playing || l.MenuVisible() != tt.wantVisible {
+				t.Errorf("wrong state\ngot : playing %v, visible %v\nwant: not playing, visible %v", playing, l.MenuVisible(), tt.wantVisible)
 			}
-			l.Press(launcher.KeyDown)
-			l.Press(launcher.KeyDown)
-			l.Press(launcher.KeyEnter)
-			if playing, _, _ := l.Playback(); playing || l.MenuVisible() {
-				t.Errorf("wrong state\ngot : playing %v, visible %v\nwant: not playing, not visible", playing, l.MenuVisible())
+		})
+	}
+}
+
+func TestLauncherScriptChoice(t *testing.T) {
+	tests := []struct {
+		name           string
+		keys           []launcher.Key
+		wantNewMachine bool
+		wantPlaying    bool
+		wantVisible    bool
+	}{
+		{name: "when from power-on is chosen, restart rom and play", keys: []launcher.Key{launcher.KeyEnter}, wantNewMachine: true, wantPlaying: true},
+		{name: "when from now is chosen, keep machine and play", keys: []launcher.Key{launcher.KeyDown, launcher.KeyEnter}, wantPlaying: true},
+		{name: "when cancel is chosen, do not play", keys: []launcher.Key{launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter}, wantVisible: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			makeTree(t, dir, "a.nes")
+			writeFile(t, filepath.Join(dir, "s.txt"), "100000 A\n")
+			f := &fakeFactory{}
+			l := newLauncher(t, dir, f, nil)
+			if err := l.Open(filepath.Join(dir, "a.nes")); err != nil {
+				t.Fatal(err)
+			}
+			first := f.last()
+			l.Drop([]string{filepath.Join(dir, "s.txt")})
+			for _, k := range tt.keys {
+				l.Press(k)
+			}
+			if (f.last() != first) != tt.wantNewMachine {
+				t.Errorf("wrong machine\nnew : %v\nwant: %v", f.last() != first, tt.wantNewMachine)
+			}
+			if playing, _, _ := l.Playback(); playing != tt.wantPlaying {
+				t.Errorf("wrong playing\ngot : %v\nwant: %v", playing, tt.wantPlaying)
+			}
+			if l.MenuVisible() != tt.wantVisible {
+				t.Errorf("wrong visibility\ngot : %v\nwant: %v", l.MenuVisible(), tt.wantVisible)
 			}
 		})
 	}

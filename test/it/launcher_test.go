@@ -152,8 +152,18 @@ func TestLauncherPlayScript(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
+			// 一時停止したこと（フレームが増えなくなったこと）を確かめてから RAM を読む
 			l.Press(launcher.KeyBack)
-			time.Sleep(time.Second)
+			for {
+				before := frames.Load()
+				time.Sleep(200 * time.Millisecond)
+				if frames.Load() == before {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("nes did not pause")
+				}
+			}
 
 			read := func(addr domain.Address) byte {
 				v, err := bus.ReadByRecorder(addr)
