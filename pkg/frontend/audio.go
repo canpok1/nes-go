@@ -14,7 +14,7 @@ import (
 // audioPlayerBufferSize ... ebiten の Player が内部に持つバッファの長さ。小さいほど音の遅れが減るが、途切れやすくなる
 const audioPlayerBufferSize = 50 * time.Millisecond
 
-// audioBufferFrames（audio_js.go・audio_other.go）... リングバッファに溜めておく上限（NES のフレーム数）。これを超えるとエミュレータを待たせる
+// リングバッファの上限 audioBufferFrames は、ブラウザとデスクトップで違うので audio_js.go と audio_other.go で定義する
 
 // audioReaderTimeout ... この時間 Read が呼ばれていなければ、オーディオデバイスが動いていないとみなす
 const audioReaderTimeout = 200 * time.Millisecond

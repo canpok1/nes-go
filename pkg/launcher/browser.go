@@ -18,6 +18,11 @@ const browserConfigName = "config.json"
 // browserROMDir ... ブラウザで最近使った ROM の中身を置く Storage の名前の頭。続けてファイル名を付ける
 const browserROMDir = "roms/"
 
+// MaxStoredROMSize ... ブラウザで中身を覚えておく ROM の大きさの上限（バイト）。これより大きい ROM は動かすが覚えない。
+// localStorage は 1 オリジンあたり 5MB ほどで、中身は base64 で 4/3 倍になる。入りきらない ROM のために
+// ほかの ROM を消してしまわないよう、書く前に断る
+const MaxStoredROMSize = 1 << 20
+
 // Storage ... ブラウザで設定と ROM の中身を覚えておく先（localStorage など）。名前は「/」区切り
 type Storage interface {
 	// ReadFile ... name の中身。無ければ fs.ErrNotExist を包んだエラーを返す
@@ -86,7 +91,7 @@ func (l *Launcher) openFile(f File) error {
 		return errors.New("failed to open file, browser options are not set")
 	}
 	name := browserROMDir + path.Base(f.Name)
-	if err := l.openData(name, f.Data, nil); err != nil {
+	if err := l.openData(name, f.Data, nil, true); err != nil {
 		return err
 	}
 	if !l.storeROM(name, f.Data) {
@@ -99,6 +104,10 @@ func (l *Launcher) openFile(f File) error {
 
 // storeROM ... ROM の中身を Storage に書く。入りきらなければ、最近使った ROM の古いものから消して書き直す。書けたら true
 func (l *Launcher) storeROM(name string, data []byte) bool {
+	if len(data) > MaxStoredROMSize {
+		log.Warn("rom is too large to store, it is not added to recent roms; name: %v, size: %v", name, len(data))
+		return false
+	}
 	st := l.opts.Browser.Storage
 	for {
 		err := st.WriteFile(name, data)
@@ -161,17 +170,11 @@ func (l *Launcher) saveBrowserConfig() {
 // MemoryStorage ... メモリに置く Storage。ページを閉じると消える（localStorage を使えないときと、テストで使う）
 type MemoryStorage struct {
 	files map[string][]byte
-	limit int // 中身の合計の上限（バイト）。0 なら上限なし
 }
 
 // NewMemoryStorage ...
 func NewMemoryStorage() *MemoryStorage {
 	return &MemoryStorage{files: map[string][]byte{}}
-}
-
-// NewLimitedMemoryStorage ... 中身の合計が limit バイトを超える書き込みを断る MemoryStorage（入りきらないときのテスト用）
-func NewLimitedMemoryStorage(limit int) *MemoryStorage {
-	return &MemoryStorage{files: map[string][]byte{}, limit: limit}
 }
 
 // ReadFile ...
@@ -185,17 +188,6 @@ func (s *MemoryStorage) ReadFile(name string) ([]byte, error) {
 
 // WriteFile ...
 func (s *MemoryStorage) WriteFile(name string, data []byte) error {
-	if s.limit > 0 {
-		total := len(data)
-		for n, b := range s.files {
-			if n != name {
-				total += len(b)
-			}
-		}
-		if total > s.limit {
-			return fmt.Errorf("failed to write, storage is full; name: %v", name)
-		}
-	}
 	s.files[name] = slices.Clone(data)
 	return nil
 }

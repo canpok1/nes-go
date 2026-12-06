@@ -156,7 +156,7 @@ func FetchROM(romPath string) (*ROM, error) {
 func ParseROM(data []byte) (*ROM, error) {
 	r, err := parseROM(data)
 	if err != nil {
-		return nil, fmt.Errorf("failed parse rom: %w", err)
+		return nil, fmt.Errorf("failed to parse rom: %w", err)
 	}
 	return r, nil
 }

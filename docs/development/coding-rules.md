@@ -50,7 +50,7 @@ if err != nil {
 - エクスポートする識別子には `// 名前 ...` のコメントを付ける（315箇所）。中身の説明が無くても、この形でよい。説明を書くときは日本語でよい
 - 定数で表すもの（ニーモニック、アドレッシングモード、ボタン）は `pkg/domain/consts.go` などに型付き定数で置く（`type Mnemonic string`、`type AddressingMode string`）
 - アドレスは `uint16` ではなく `domain.Address` 型で扱う
-- コンストラクタは `NewXxx`。`pkg/impl` と `pkg/frontend` のコンストラクタは domain の interface を返し、`pkg/impl/component` のものは具象型のポインタを返す（[architecture.md](./architecture.md)）。domain の interface の実装ではない `frontend.NewApp`（ウィンドウ）と `launcher.New` は具象型のポインタを返す
+- コンストラクタは `NewXxx`。`pkg/impl` と `pkg/frontend` のコンストラクタは domain の interface を返し、`pkg/impl/component` のものは具象型のポインタを返す（[architecture.md](./architecture.md)）。domain の interface の実装ではない `frontend.NewApp`（ウィンドウ）・`frontend.NewFilePicker`（ブラウザのファイル選択。`Pick` と `FileSource` の両方として使う）・`launcher.New`・`launcher.NewMemoryStorage` は具象型のポインタを返す。`frontend.NewLocalStorage` は `launcher.Storage` を返す
 - `cmd/*/main.go` の設定定数は `LOGLEVEL`・`FIRST_PC` のような大文字スネークケースになっている。（推測）Go の慣習からは外れるが、既存に合わせる
 - コード中の説明コメントは日本語で書かれている（例: `// Pフラグのビット4,5は異なっててよいため、ビット4,5だけ0にして比較`）
 

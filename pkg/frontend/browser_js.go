@@ -4,6 +4,7 @@ package frontend
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io/fs"
 	"nes-go/pkg/launcher"
@@ -28,7 +29,7 @@ func NewLocalStorage() (launcher.Storage, error) {
 		return nil, fmt.Errorf("failed to get localStorage: %w", err)
 	}
 	if ls.IsNull() || ls.IsUndefined() {
-		return nil, fmt.Errorf("localStorage is not available")
+		return nil, errors.New("failed to get localStorage, it is not available")
 	}
 	return &LocalStorage{ls: ls}, nil
 }
@@ -108,7 +109,8 @@ type FilePicker struct {
 	files []launcher.File
 }
 
-// NewFilePicker ... ページから呼ぶ nesgoReceiveFile を登録する。1回だけ呼ぶ
+// NewFilePicker ... ページから呼ぶ nesgoReceiveFile を登録する。1回だけ呼ぶ。
+// cmd が Pick（BrowserOptions.PickFile）と FileSource の両方として使うので、具象型のポインタを返す
 func NewFilePicker() *FilePicker {
 	p := &FilePicker{}
 	js.Global().Set("nesgoReceiveFile", js.FuncOf(func(_ js.Value, args []js.Value) any {

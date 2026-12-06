@@ -82,6 +82,6 @@ WEB_VERSION ?= dev
 web:
 	mkdir -p $(WEB_DIR)
 	cp web/game.html $(WEB_DIR)/
-	sed 's/__VERSION__/$(WEB_VERSION)/' web/index.html > $(WEB_DIR)/index.html
+	sed 's|__VERSION__|$(WEB_VERSION)|' web/index.html > $(WEB_DIR)/index.html
 	install -m 644 "$$(go env GOROOT)/lib/wasm/wasm_exec.js" $(WEB_DIR)/
 	GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o $(WEB_DIR)/nes-go.wasm ./cmd/nes-go

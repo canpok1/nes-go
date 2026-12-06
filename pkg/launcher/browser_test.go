@@ -1,10 +1,39 @@
 package launcher_test
 
 import (
+	"errors"
 	"nes-go/pkg/launcher"
 	"reflect"
 	"testing"
 )
+
+// limitedStorage は中身の合計が limit バイトを超える書き込みを断る Storage（localStorage の容量切れの代わり）
+type limitedStorage struct {
+	*launcher.MemoryStorage
+	limit int
+}
+
+func (s *limitedStorage) WriteFile(name string, data []byte) error {
+	total := len(data)
+	names, err := s.List("")
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		if n == name {
+			continue
+		}
+		b, err := s.ReadFile(n)
+		if err != nil {
+			return err
+		}
+		total += len(b)
+	}
+	if total > s.limit {
+		return errors.New("storage is full")
+	}
+	return s.MemoryStorage.WriteFile(name, data)
+}
 
 // newBrowserLauncher は st に設定と ROM の中身を置く、ブラウザ向けの Launcher を作る。picked に PickFile で頼まれた拡張子を溜める
 func newBrowserLauncher(t *testing.T, st launcher.Storage, f *fakeFactory, picked *[]string) *launcher.Launcher {
@@ -191,7 +220,8 @@ func TestBrowserLauncherStorageFull(t *testing.T) {
 	tests := []struct {
 		name       string
 		limit      int
-		drops      []string // 順に落とす ROM の名前（中身は 100 バイト）
+		drops      []string // 順に落とす ROM の名前（中身は size バイト。0 なら 100 バイト）
+		size       int
 		wantRecent []string
 		wantStored []string
 	}{
@@ -216,23 +246,117 @@ func TestBrowserLauncherStorageFull(t *testing.T) {
 			wantRecent: []string{},
 			wantStored: []string{"config.json"},
 		},
+		{
+			name:       "when rom is larger than max stored size, keep other roms and do not add it to recent",
+			limit:      launcher.MaxStoredROMSize * 4,
+			drops:      []string{"a.nes", "big.nes"},
+			size:       launcher.MaxStoredROMSize + 1,
+			wantRecent: []string{"roms/a.nes"},
+			wantStored: []string{"config.json", "roms/a.nes"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			st := launcher.NewLimitedMemoryStorage(tt.limit)
+			st := &limitedStorage{MemoryStorage: launcher.NewMemoryStorage(), limit: tt.limit}
 			var picked []string
 			l := newBrowserLauncher(t, st, &fakeFactory{}, &picked)
-			for _, name := range tt.drops {
-				l.DropFiles([]launcher.File{{Name: name, Data: make([]byte, 100)}})
+			for i, name := range tt.drops {
+				size := 100
+				if tt.size > 0 && i == len(tt.drops)-1 {
+					size = tt.size
+				}
+				l.DropFiles([]launcher.File{{Name: name, Data: make([]byte, size)}})
 				if !l.Running() {
 					t.Fatalf("wrong running\ngot : false\nwant: true")
 				}
 			}
+			// 電源を入れ直しても、覚えられなかった ROM を最近使った ROM に戻さない
+			l.Press(launcher.KeyBack)
+			l.Press(launcher.KeyDown)
+			l.Press(launcher.KeyEnter)
 			if got := l.Config().RecentROMs; !reflect.DeepEqual(got, tt.wantRecent) {
 				t.Errorf("wrong recent\ngot : %#v\nwant: %#v", got, tt.wantRecent)
 			}
 			if got := storedNames(t, st); !reflect.DeepEqual(got, tt.wantStored) {
 				t.Errorf("wrong stored\ngot : %#v\nwant: %#v", got, tt.wantStored)
+			}
+		})
+	}
+}
+
+func TestBrowserLauncherSavedState(t *testing.T) {
+	tests := []struct {
+		name        string
+		files       map[string]string // 起動する前に Storage に置いておくもの
+		wantItems   []string          // 起動したときのメニュー
+		open        bool              // 最近使った ROM の先頭を開く。false なら ROM を落として、保存した設定を確かめる
+		wantRunning bool
+		wantMessage bool
+		wantRecent  []string
+	}{
+		{
+			name:      "when config is broken, start with empty config and overwrite it",
+			files:     map[string]string{"config.json": "{", "roms/a.nes": "rom"},
+			wantItems: []string{"Open ROM file..."},
+		},
+		{
+			name:        "when stored rom is gone, show message and remove it from recent",
+			files:       map[string]string{"config.json": `{"recent_roms":["roms/gone.nes"]}`},
+			wantItems:   []string{"Recent ROMs", "Open ROM file..."},
+			open:        true,
+			wantMessage: true,
+			wantRecent:  []string{},
+		},
+		{
+			name:        "when stored rom exists, run it",
+			files:       map[string]string{"config.json": `{"recent_roms":["roms/a.nes"]}`, "roms/a.nes": "rom"},
+			wantItems:   []string{"Recent ROMs", "Open ROM file..."},
+			open:        true,
+			wantRunning: true,
+			wantRecent:  []string{"roms/a.nes"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := launcher.NewMemoryStorage()
+			for n, c := range tt.files {
+				if err := st.WriteFile(n, []byte(c)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var picked []string
+			l := newBrowserLauncher(t, st, &fakeFactory{}, &picked)
+			if got := l.View(20).Items; !reflect.DeepEqual(got, tt.wantItems) {
+				t.Fatalf("wrong items\ngot : %#v\nwant: %#v", got, tt.wantItems)
+			}
+			if tt.open {
+				l.Press(launcher.KeyEnter) // Recent ROMs
+				l.Press(launcher.KeyEnter) // 先頭の ROM
+			} else {
+				// 設定を書くきっかけを作る
+				l.DropFiles([]launcher.File{{Name: "broken.nes", Data: []byte("broken")}})
+				l.DropFiles([]launcher.File{{Name: "b.nes", Data: []byte("rom")}})
+				b, err := st.ReadFile("config.json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, want := string(b), `{"recent_roms":["roms/b.nes"],"rom_dir":""}`; got != want {
+					t.Errorf("wrong saved config\ngot : %#v\nwant: %#v", got, want)
+				}
+				// 壊れた設定に載っていた ROM の中身は消える
+				if got, want := storedNames(t, st), []string{"config.json", "roms/b.nes"}; !reflect.DeepEqual(got, want) {
+					t.Errorf("wrong stored\ngot : %#v\nwant: %#v", got, want)
+				}
+				return
+			}
+			if l.Running() != tt.wantRunning {
+				t.Errorf("wrong running\ngot : %v\nwant: %v", l.Running(), tt.wantRunning)
+			}
+			if got := l.View(20).Message != ""; got != tt.wantMessage {
+				t.Errorf("wrong message\ngot : %#v\nwant message: %v", l.View(20).Message, tt.wantMessage)
+			}
+			if got := l.Config().RecentROMs; !reflect.DeepEqual(got, tt.wantRecent) {
+				t.Errorf("wrong recent\ngot : %#v\nwant: %#v", got, tt.wantRecent)
 			}
 		})
 	}

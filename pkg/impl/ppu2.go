@@ -381,7 +381,6 @@ func (p *PPU2) Run(cycle int) (*domain.Screen, error) {
 }
 
 func (p *PPU2) run(cycle int) (*domain.Screen, error) {
-
 	// post-render line に入ったフレームだけ1回返す。
 	// OAMDMA の停止などで cycle が大きいと、1回の呼び出しの中で
 	// post-render line を通り過ぎることがあるので、ループの中で見る

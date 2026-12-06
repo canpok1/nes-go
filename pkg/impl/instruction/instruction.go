@@ -321,7 +321,6 @@ func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCross
 }
 
 func (b *BaseInstruction) makeAddressOf(op []byte) (addr domain.Address, pageCrossed bool, err error) {
-
 	switch b.ocp.AddressingMode {
 	case domain.Absolute:
 		l := op[0]

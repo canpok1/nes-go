@@ -104,8 +104,8 @@ func New(opts Options) *Launcher {
 	if opts.Browser != nil {
 		c, err := loadBrowserConfig(opts.Browser.Storage)
 		if err != nil {
-			log.Warn("failed to load config, use empty config and do not save it: %v", err)
-			l.configBroken = true
+			// localStorage はユーザーが手で直せないので、壊れていたら空の設定で上書きする
+			log.Warn("failed to load config, use empty config and overwrite it: %v", err)
 		}
 		l.config = c
 	} else if opts.ConfigPath != "" {
@@ -188,7 +188,8 @@ func (l *Launcher) Playback() (playing bool, frame int, total int) {
 func (l *Launcher) reopen(script *headless.Script) error {
 	if l.opts.Browser != nil {
 		// ブラウザでは ROM の中身を覚えていない（保存できなかった）ことがあるので、読んだときの中身を使う
-		return l.openData(l.session.romPath, l.session.romData, script)
+		// 中身を保存できず最近使った ROM から外した ROM を、一覧に戻さない
+		return l.openData(l.session.romPath, l.session.romData, script, false)
 	}
 	return l.open(l.session.romPath, script)
 }
@@ -206,7 +207,7 @@ func (l *Launcher) open(romPath string, script *headless.Script) error {
 			l.showMenu()
 			return fmt.Errorf("failed to open rom; name: %v: %w", romPath, err)
 		}
-		return l.openData(romPath, data, script)
+		return l.openData(romPath, data, script, true)
 	}
 
 	if abs, err := filepath.Abs(romPath); err == nil {
@@ -225,12 +226,12 @@ func (l *Launcher) open(romPath string, script *headless.Script) error {
 		l.showMenu()
 		return fmt.Errorf("failed to open rom; path: %v: %w", romPath, err)
 	}
-	l.run(s, m, script)
+	l.run(s, m, script, true)
 	return nil
 }
 
-// openData ... ROM の中身 data を最初から動かす（ブラウザ）。name は最近使った ROM に入れる名前
-func (l *Launcher) openData(name string, data []byte, script *headless.Script) error {
+// openData ... ROM の中身 data を最初から動かす（ブラウザ）。addRecent なら name を最近使った ROM に入れる
+func (l *Launcher) openData(name string, data []byte, script *headless.Script, addRecent bool) error {
 	s := newSession(name)
 	s.romData = data
 	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
@@ -239,12 +240,12 @@ func (l *Launcher) openData(name string, data []byte, script *headless.Script) e
 		l.showMenu()
 		return fmt.Errorf("failed to open rom; name: %v: %w", name, err)
 	}
-	l.run(s, m, script)
+	l.run(s, m, script, addRecent)
 	return nil
 }
 
-// run ... 前の ROM を止め、Setup の済んだ m を動かし始める。最近使った ROM に入れ、メニューを閉じる
-func (l *Launcher) run(s *session, m Machine, script *headless.Script) {
+// run ... 前の ROM を止め、Setup の済んだ m を動かし始めて、メニューを閉じる。addRecent なら最近使った ROM に入れる
+func (l *Launcher) run(s *session, m Machine, script *headless.Script, addRecent bool) {
 	romPath := s.romPath
 	l.stopSession()
 	// パッドは前の ROM と共用なので、前の ROM を止めてから再生を切り替える
@@ -253,8 +254,10 @@ func (l *Launcher) run(s *session, m Machine, script *headless.Script) {
 	s.start(m)
 	l.session = s
 
-	l.config.AddRecent(romPath)
-	l.saveConfig()
+	if addRecent {
+		l.config.AddRecent(romPath)
+		l.saveConfig()
+	}
 	l.message = ""
 	l.hideMenu()
 }

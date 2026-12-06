@@ -72,7 +72,6 @@ func (n *NES) Run1Cycle() error {
 }
 
 func (n *NES) run1Cycle() error {
-
 	if n.ppuDelayCycle <= 0 {
 		screen, err := n.PPU.Run(n.cpuBeforeCycle * 3)
 		if err != nil {
