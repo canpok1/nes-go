@@ -9,7 +9,10 @@ PR はすべて、実装者が自分でレビューしてからレビュー待�
 3. PR 本文の「PR作成者向けチェックリスト」（`.github/pull_request_template.md`）を **すべてチェック** する
 4. すべてチェックしてから、ドラフトを解除してレビュー待ちにする
 
-チェックが残ったままドラフトを解除すると、CI の `pr-checklist`（`.github/workflows/pr-checklist.yml`）が失敗し、PR をドラフトに戻す。本文を編集してチェックを付けると、もう一度確かめる。
+チェックが残ったままドラフトを解除すると、CI の `pr-checklist`（`.github/workflows/pr-checklist.yml`）が失敗する。本文を編集してチェックを付けると、もう一度確かめる。
+
+- GitHub の仕組み上、ドラフトの解除そのものは止められない。また、ワークフローの `GITHUB_TOKEN` では PR をドラフトに戻せない（試したところ `convertPullRequestToDraft` が `Resource not accessible by integration` で拒否された）
+- `pr-checklist` が失敗している PR をマージできないようにするには、master のブランチ保護（またはルールセット）で `pr-checklist` を必須のチェックにする
 
 - 該当しない項目は、理由を本文に書いたうえでチェックする（例: 「ドキュメントのみの変更のためテスト不要」）
 - チェックリストの項目は削らない。項目を変えたいときは、テンプレートとこのドキュメントを変える PR を出す

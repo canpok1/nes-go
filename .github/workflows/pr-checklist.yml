@@ -2,7 +2,8 @@ name: pr-checklist
 
 # PR 本文の「PR作成者向けチェックリスト」がすべてチェックされているかを確かめる（docs/development/review.md）。
 # - ドラフトの PR は確かめない（作業中はチェックが残っていてよい）
-# - ドラフトでない PR にチェックが残っていたら、失敗させたうえで PR をドラフトに戻す
+# - ドラフトでない PR にチェックが残っていたら失敗させる
+#   （GITHUB_TOKEN では PR をドラフトに戻せない（convertPullRequestToDraft が FORBIDDEN になる）ため、失敗させるだけにしている）
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
@@ -13,7 +14,6 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   checklist:
@@ -49,15 +49,3 @@ jobs:
           fi
 
           echo "チェックリストはすべてチェック済みです"
-
-      # チェックが残ったままレビュー待ちになった PR をドラフトに戻す
-      - name: Convert back to draft
-        if: failure() && steps.verify.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NODE_ID: ${{ github.event.pull_request.node_id }}
-        run: |
-          gh api graphql \
-            -f query='mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }' \
-            -f id="$PR_NODE_ID"
-          echo "::notice::PR をドラフトに戻しました"

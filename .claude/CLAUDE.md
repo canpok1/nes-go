@@ -30,7 +30,7 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 - nestest 照合テスト（`test/it/cpu_test.go`）が通らなくなる変更はしない。`domain.Recorder` の出力形式はこのテストの前提なので変えない
 - `.go` を変更したら、コミット前に `make check` と `make test` を通す（[contributing.md](../docs/development/contributing.md)）。レイヤー間の依存ルールや使ってはいけない関数は golangci-lint で検査している
 - master に直接コミットしない（フックで止まる）。作業ブランチを切って PR を出す
-- PR はドラフトで作り、`/self-review` で自己レビューして指摘に対応し、PR作成者向けチェックリストをすべてチェックしてからドラフトを解除する（[review.md](../docs/development/review.md)）。チェックが残ったまま解除すると CI が失敗してドラフトに戻る
+- PR はドラフトで作り、`/self-review` で自己レビューして指摘に対応し、PR作成者向けチェックリストをすべてチェックしてからドラフトを解除する（[review.md](../docs/development/review.md)）。チェックが残ったまま解除すると CI（pr-checklist）が失敗する
 
 ## レビュー
 
