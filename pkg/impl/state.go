@@ -3,6 +3,7 @@ package impl
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"nes-go/pkg/domain"
@@ -14,6 +15,10 @@ import (
 // 戻すときは、電源を入れた直後の部品の状態を初期値にして、JSON にあるキーだけ上書きする。
 // 保存するのはエミュレーションの続きに要る値だけで、画面のバッファ（PPU の images）と音の間引きの途中経過（APUSampler）は保存しない
 // （画面は次のフレームで描き直され、音は読み込んだあとも鳴らしている続きのまま使う）
+
+// maxStateCycles ... 状態に入る CPU サイクル数（止まるサイクル数など）の上限。1命令（7）＋ OAMDMA（514）＋ DMC の DMA に余裕を見た値。
+// これより大きい値を読み込むと、次の命令の前に PPU をその3倍進めることになり、止まったように見える
+const maxStateCycles = 1024
 
 func encodeState(v any) (json.RawMessage, error) {
 	data, err := json.Marshal(v)
@@ -115,6 +120,9 @@ func (p *PPU2) UnmarshalState(data json.RawMessage) error {
 	if s.Dot >= ppuDotsPerLine || s.Scanline > ppuPreRenderLine {
 		return fmt.Errorf("failed to load ppu state, position is out of range; dot: %v, scanline: %v", s.Dot, s.Scanline)
 	}
+	if err := s.InternalRegisters.Validate(); err != nil {
+		return fmt.Errorf("failed to load ppu state: %w", err)
+	}
 	if err := p.spController.SetState(s.Sprite); err != nil {
 		return fmt.Errorf("failed to load ppu state: %w", err)
 	}
@@ -178,6 +186,9 @@ func (a *APU) UnmarshalState(data json.RawMessage) error {
 	}
 	if len(s.LengthCounters) != len(a.lengthCounters) {
 		return fmt.Errorf("failed to load apu state, length counter count mismatch; want: %v, got: %v", len(a.lengthCounters), len(s.LengthCounters))
+	}
+	if err := errors.Join(s.FrameCounter.Validate(), s.Pulse1.Validate(), s.Pulse2.Validate(), s.Triangle.Validate(), s.Noise.Validate(), s.DMC.Validate()); err != nil {
+		return fmt.Errorf("failed to load apu state: %w", err)
 	}
 	a.frameCounter.SetState(s.FrameCounter)
 	for i, l := range a.lengthCounters {
@@ -305,6 +316,14 @@ func (b *Bus) UnmarshalState(data json.RawMessage) error {
 	}
 	if len(s.PadReadCounts) != 2 {
 		return fmt.Errorf("failed to load bus state, pad count mismatch; want: 2, got: %v", len(s.PadReadCounts))
+	}
+	for _, c := range s.PadReadCounts {
+		if c < 0 || c > len(domain.ButtonList) {
+			return fmt.Errorf("failed to load bus state, pad read count is out of range; value: %v, max: %v", c, len(domain.ButtonList))
+		}
+	}
+	if s.StallCycles < 0 || s.StallCycles > maxStateCycles {
+		return fmt.Errorf("failed to load bus state, stall cycles is out of range; value: %v, max: %v", s.StallCycles, maxStateCycles)
 	}
 	for _, a := range areas {
 		if len(a.dst) != len(a.src) {

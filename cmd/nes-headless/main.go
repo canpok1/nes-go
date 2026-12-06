@@ -84,6 +84,9 @@ func run() error {
 	if *frames <= 0 {
 		return fmt.Errorf("failed to run, frames is not specified; frames: %v", *frames)
 	}
+	if *saveFrame != 0 && *saveState == "" {
+		return errors.New("failed to run, save-frame is given without save-state")
+	}
 	if *saveFrame == 0 {
 		*saveFrame = *frames
 	}

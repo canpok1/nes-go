@@ -235,6 +235,53 @@ func TestLoadStateError(t *testing.T) {
 			wantErr: domain.ErrStateFormat,
 		},
 		{
+			name:    "when version is missing, return format error",
+			romPath: INPUT_ROM_PATH,
+			data:    func() []byte { return editState(t, state, func(f map[string]any) { delete(f, "version") }) },
+			wantErr: domain.ErrStateFormat,
+		},
+		{
+			name:    "when ram is not hex, return format error",
+			romPath: INPUT_ROM_PATH,
+			data: func() []byte {
+				return editState(t, state, func(f map[string]any) { f["bus"].(map[string]any)["io"] = strings.Repeat("zz", 32) })
+			},
+			wantErr: domain.ErrStateFormat,
+		},
+		{
+			name:    "when part is not an object, return format error",
+			romPath: INPUT_ROM_PATH,
+			data:    func() []byte { return editState(t, state, func(f map[string]any) { f["cpu"] = 5 }) },
+			wantErr: domain.ErrStateFormat,
+		},
+		{
+			// cpu・ppu は読み込めたあとで apu が失敗する。読み込めた部品も元に戻す
+			name:    "when only apu has out of range value, return format error",
+			romPath: INPUT_ROM_PATH,
+			data: func() []byte {
+				return editState(t, state, func(f map[string]any) {
+					f["apu"].(map[string]any)["pulse1"].(map[string]any)["duty"] = 4
+				})
+			},
+			wantErr: domain.ErrStateFormat,
+		},
+		{
+			name:    "when pad read count is negative, return format error",
+			romPath: INPUT_ROM_PATH,
+			data: func() []byte {
+				return editState(t, state, func(f map[string]any) { f["bus"].(map[string]any)["pad_read_counts"] = []int{-1, 0} })
+			},
+			wantErr: domain.ErrStateFormat,
+		},
+		{
+			name:    "when cpu before cycle is too large, return format error",
+			romPath: INPUT_ROM_PATH,
+			data: func() []byte {
+				return editState(t, state, func(f map[string]any) { f["nes"].(map[string]any)["cpu_before_cycle"] = 2000000000 })
+			},
+			wantErr: domain.ErrStateFormat,
+		},
+		{
 			name:    "when ppu position is out of range, return format error",
 			romPath: INPUT_ROM_PATH,
 			data: func() []byte {

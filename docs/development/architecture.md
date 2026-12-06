@@ -16,8 +16,10 @@ pkg/impl/             domain の interface の実装
   cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
   apu.go              APU（矩形波・三角波・ノイズ・DMC・フレームカウンタ・長さカウンタ・$4015 / $4017、音のサンプルの生成）
   ppu2.go             PPU（ドット単位）
+  state.go            CPU・PPU・APU・Bus の状態の保存・読み込み（形式は state-format.md）
 pkg/impl/component/   CPU / PPU / APU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、
-                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・三角波・ノイズ・DMC・ミキサー・48 kHz への間引き）
+                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・三角波・ノイズ・DMC・ミキサー・48 kHz への間引き）、
+                      部品の状態の取り出しと戻し（state.go）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
 pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが使う）
   renderer.go         ebiten による描画（domain.Renderer の実装）

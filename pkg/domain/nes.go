@@ -129,10 +129,10 @@ func (n *NES) run1Cycle() (bool, error) {
 // loadPads ... パッドの状態を読み込む（1フレームに1回、フレームを描いた直後）
 func (n *NES) loadPads() error {
 	if err := n.Pad1.Load(); err != nil {
-		return fmt.Errorf(": %w", err)
+		return fmt.Errorf("failed to load pad1: %w", err)
 	}
 	if err := n.Pad2.Load(); err != nil {
-		return fmt.Errorf(": %w", err)
+		return fmt.Errorf("failed to load pad2: %w", err)
 	}
 	return nil
 }

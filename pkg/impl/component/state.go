@@ -2,6 +2,7 @@ package component
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 
 	"nes-go/pkg/domain"
@@ -345,4 +346,48 @@ func (d *APUDMC) SetState(s APUDMCState) {
 	d.currentAddress, d.bytesRemaining = domain.Address(s.CurrentAddress), s.BytesRemaining
 	d.sampleBuffer, d.bufferFilled = s.SampleBuffer, s.BufferFilled
 	d.shift, d.bitsRemaining, d.silence, d.outputLevel = s.Shift, s.BitsRemaining, s.Silence, s.OutputLevel
+}
+
+// stateRange ... 状態の値が範囲に入っているかを確かめる。範囲外の値をそのまま使うと、表を引くところで範囲外になる
+func stateRange(name string, v, maxValue int) error {
+	if v < 0 || v > maxValue {
+		return fmt.Errorf("failed to validate state, value is out of range; key: %v, value: %v, max: %v", name, v, maxValue)
+	}
+	return nil
+}
+
+// Validate ... 値が範囲に入っていなければエラーを返す
+func (s APUEnvelopeState) Validate() error {
+	return errors.Join(stateRange("volume", int(s.Volume), 15), stateRange("divider", int(s.Divider), 15), stateRange("decay", int(s.Decay), 15))
+}
+
+// Validate ... 値が範囲に入っていなければエラーを返す
+func (s APUPulseState) Validate() error {
+	return errors.Join(stateRange("duty", int(s.Duty), 3), stateRange("step", int(s.Step), 7), stateRange("timer_period", int(s.TimerPeriod), 0x07FF),
+		stateRange("sweep_period", int(s.SweepPeriod), 7), stateRange("sweep_shift", int(s.SweepShift), 7), stateRange("sweep_divider", int(s.SweepDivider), 7), s.Envelope.Validate())
+}
+
+// Validate ... 値が範囲に入っていなければエラーを返す
+func (s APUTriangleState) Validate() error {
+	return errors.Join(stateRange("step", int(s.Step), 31), stateRange("timer_period", int(s.TimerPeriod), 0x07FF), stateRange("linear_reload", int(s.LinearReload), 0x7F), stateRange("linear_value", int(s.LinearValue), 0x7F))
+}
+
+// Validate ... 値が範囲に入っていなければエラーを返す
+func (s APUNoiseState) Validate() error {
+	return errors.Join(stateRange("shift", int(s.Shift), 0x7FFF), s.Envelope.Validate())
+}
+
+// Validate ... 値が範囲に入っていなければエラーを返す
+func (s APUDMCState) Validate() error {
+	return errors.Join(stateRange("output_level", int(s.OutputLevel), 0x7F), stateRange("bits_remaining", int(s.BitsRemaining), 8))
+}
+
+// Validate ... 値が範囲に入っていなければエラーを返す
+func (s APUFrameCounterState) Validate() error {
+	return errors.Join(stateRange("cycle", s.Cycle, 37282), stateRange("write_delay", s.WriteDelay, 4))
+}
+
+// Validate ... 値が範囲に入っていなければエラーを返す
+func (s PPUInternalRegistersState) Validate() error {
+	return errors.Join(stateRange("v", int(s.V), 0x7FFF), stateRange("t", int(s.T), 0x7FFF), stateRange("x", int(s.X), 7), stateRange("w", int(s.W), 1))
 }

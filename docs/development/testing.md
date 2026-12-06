@@ -7,7 +7,7 @@
 | 種類 | 置き場所 | 例 |
 |---|---|---|
 | 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `pkg/domain/rom_test.go`、`pkg/impl/component/cpuregisters_test.go` |
-| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/input_test.go`（入力スクリプトで押したボタンが自作の入力テスト ROM から読めるか）、`test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin の項目ごとの結果）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/launcher_test.go`（`pkg/launcher` が本物の NES を動かし、メニューを開くと一時停止するか。入力スクリプトを電源投入から再生し、終わると手の操作に戻るか）、`test/it/state_test.go`（状態を保存して読み込むと、同じ入力でフレームごとの画面と RAM が一致するか。壊れたファイル・別の ROM のファイルを断るか。無いキーを電源投入時の値にし、知らないキーを無視するか） |
+| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/input_test.go`（入力スクリプトで押したボタンが自作の入力テスト ROM から読めるか）、`test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin の項目ごとの結果）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序、フレームを描いたところで返り次の呼び出しでパッドを読むこと。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/launcher_test.go`（`pkg/launcher` が本物の NES を動かし、メニューを開くと一時停止するか。入力スクリプトを電源投入から再生し、終わると手の操作に戻るか）、`test/it/state_test.go`（状態を保存して読み込むと、同じ入力でフレームごとの画面と RAM が一致するか。壊れたファイル・別の ROM のファイルを断るか。無いキーを電源投入時の値にし、知らないキーを無視するか） |
 
 テストのパッケージ名は2通りある。
 

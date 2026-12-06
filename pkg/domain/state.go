@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -85,20 +84,6 @@ func powerOnNESState() nesState {
 	return nesState{PPUDelayCycle: 7}
 }
 
-// Hash ... ROM の中身（PRG-ROM と CHR-ROM。iNES のヘッダとトレーナーは含めない）の SHA-256。状態のファイルがどの ROM のものかを確かめるのに使う
-func (r *ROM) Hash() [32]byte {
-	h := sha256.New()
-	if r.Prgrom != nil {
-		h.Write(*r.Prgrom)
-	}
-	if r.Chrrom != nil {
-		h.Write(*r.Chrrom)
-	}
-	var sum [32]byte
-	copy(sum[:], h.Sum(nil))
-	return sum
-}
-
 type statePart struct {
 	name  string
 	saver any
@@ -146,7 +131,7 @@ func (n *NES) collectState() (*stateFile, error) {
 	for _, p := range n.stateParts(f) {
 		saver, ok := p.saver.(StateSaver)
 		if !ok {
-			return nil, fmt.Errorf("failed to save state, %v cannot save state", p.name)
+			return nil, fmt.Errorf("failed to save state, state saver is not implemented; part: %v", p.name)
 		}
 		data, err := saver.MarshalState()
 		if err != nil {
@@ -167,7 +152,10 @@ func (n *NES) LoadState(data []byte) error {
 	if f.Format != StateFormatName {
 		return fmt.Errorf("failed to load state; format: %#v: %w", f.Format, ErrStateFormat)
 	}
-	if f.Version < 1 || f.Version > StateFormatVersion {
+	if f.Version < 1 {
+		return fmt.Errorf("failed to load state, version is missing or invalid; version: %v: %w", f.Version, ErrStateFormat)
+	}
+	if f.Version > StateFormatVersion {
 		return fmt.Errorf("failed to load state; version: %v, supported: 1-%v: %w", f.Version, StateFormatVersion, ErrStateVersion)
 	}
 	if f.ROMSHA256 != hex.EncodeToString(n.romHash[:]) {
@@ -195,10 +183,17 @@ func (n *NES) applyState(f *stateFile) error {
 			return fmt.Errorf("failed to load nes state: %w", err)
 		}
 	}
+	if s.PPUDelayCycle < 0 || s.PPUDelayCycle > powerOnNESState().PPUDelayCycle {
+		return fmt.Errorf("failed to load nes state, ppu_delay_cycle is out of range; value: %v", s.PPUDelayCycle)
+	}
+	// 直前の命令のサイクル数は、OAMDMA（514）や DMC の DMA で止まったぶんを足しても 1024 に届かない
+	if s.CPUBeforeCycle < 0 || s.CPUBeforeCycle > 1024 {
+		return fmt.Errorf("failed to load nes state, cpu_before_cycle is out of range; value: %v", s.CPUBeforeCycle)
+	}
 	for _, p := range n.stateParts(f) {
 		saver, ok := p.saver.(StateSaver)
 		if !ok {
-			return fmt.Errorf("%v cannot load state", p.name)
+			return fmt.Errorf("failed to load state, state saver is not implemented; part: %v", p.name)
 		}
 		if err := saver.UnmarshalState(*p.data); err != nil {
 			return fmt.Errorf("failed to load %v state: %w", p.name, err)
