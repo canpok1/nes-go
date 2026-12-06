@@ -1,10 +1,9 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // BEQ ...
@@ -35,7 +34,7 @@ func (c *BEQ) Execute(op []byte) (cycle int, err error) {
 	var addr domain.Address
 	var pageCrossed bool
 	if addr, pageCrossed, err = c.makeAddress(op); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 

@@ -1,10 +1,9 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // NOP ...
@@ -55,14 +54,14 @@ func (c *NOP) Execute(op []byte) (cycle int, err error) {
 		var addr domain.Address
 		var pageCrossed bool
 		if addr, pageCrossed, err = c.makeAddress(op); err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
 		var b byte
 		b, err = c.bus.ReadByRecorder(addr)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 		c.recorder.Data = &b

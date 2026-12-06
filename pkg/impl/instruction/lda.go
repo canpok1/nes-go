@@ -1,10 +1,9 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // LDA ...
@@ -35,7 +34,7 @@ func (c *LDA) Execute(op []byte) (cycle int, err error) {
 	var b byte
 	if mode == domain.Immediate {
 		if len(op) < 1 {
-			err = xerrors.Errorf("data is nil; mnemonic: %#v, op: %#v", mne, op)
+			err = fmt.Errorf("data is nil; mnemonic: %#v, op: %#v", mne, op)
 			return
 		}
 		b = op[0]
@@ -45,13 +44,13 @@ func (c *LDA) Execute(op []byte) (cycle int, err error) {
 			pageCrossed bool
 		)
 		if addr, pageCrossed, err = c.makeAddress(op); err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
 		b, err = c.bus.ReadByCPU(addr)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 

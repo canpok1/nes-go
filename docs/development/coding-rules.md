@@ -11,24 +11,23 @@
 
 ## エラー処理
 
-エラーは `golang.org/x/xerrors` で作り（`fmt.Errorf` と標準の `errors.New` は golangci-lint の forbidigo で禁止）、呼び出し元へ返すたびに包む（`xerrors.Errorf` が247箇所、`fmt.Errorf` は0箇所）。
+エラーは標準の `errors` / `fmt.Errorf` で作り、呼び出し元へ返すたびに包む（`golang.org/x/xerrors` は Go 1.13 以降標準に取り込まれたため置き換えた。golangci-lint の depguard で import を禁止している）。
 
 ```go
 // 新しいエラー：何に失敗したか + 理由 + 関係する値
-err = xerrors.Errorf("failed to make address, AddressingMode is not supported; mode: %#v", b.ocp.AddressingMode)
+err = fmt.Errorf("failed to make address, AddressingMode is not supported; mode: %#v", b.ocp.AddressingMode)
 
-// 下位のエラーを返すとき：メッセージは足さず ": %w" で包む
+// 下位のエラーを返すとき：既存のコードはメッセージを足さず ": %w" で包んでいる
 if err != nil {
-	return xerrors.Errorf(": %w", err)
+	return fmt.Errorf(": %w", err)
 }
 ```
 
-- `": %w"` で包むのは、`xerrors` が包んだ位置のフレーム情報を持ち、`%+v` で表示すると呼び出し経路がたどれるため。`NES.Run` はエラー時に `log.Warn("%+v", err)` でこれを出してから `panic` する（コミット「バグ修正：error発生時にスタックトレースが表示されないことがあった」）
+- `": %w"` で包む書き方は `xerrors` 時代のもの。`xerrors` は包んだ位置のフレーム情報を持ち、`NES.Run` がエラー時に `log.Warn("%+v", err)` で呼び出し経路を表示していた。標準の `fmt.Errorf` はフレーム情報を持たないので、いまの `%+v` はメッセージをつないだ1行（`: : failed to ...`）になる
+- 新しく包むときは、どこで失敗したか分かるよう `fmt.Errorf("failed to fetch: %w", err)` のように文脈を足してよい
 - メッセージは英語の小文字始まりで、`failed to <動詞>, <理由>; <名前>: <値>` の形が多い
-- 固定のメッセージには `xerrors.New` を使っている（`pkg/domain/rom.go`）
-- 起動時の致命的なエラー（ROM パスが無いなど）は `cmd` で `panic(xerrors.Errorf(...))` している
-
-（推測）`xerrors` は Go 1.13 以降、標準の `errors` / `fmt.Errorf("%w")` に取り込まれている。依存更新のときに置き換える候補だが、置き換えるとスタック表示が失われるため、置き換えるまでは既存の書き方に合わせる。
+- 固定のメッセージには `errors.New` を使っている（`pkg/domain/rom.go`）
+- 起動時の致命的なエラー（ROM パスが無いなど）は `cmd` で `panic(fmt.Errorf(...))` している
 
 ## ログ
 

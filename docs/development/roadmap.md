@@ -13,7 +13,7 @@ ROM は手元で用意する。市販ゲームの ROM はリポジトリに入�
 1. ~~GoReleaser で macOS 向けバイナリを GitHub Release に登録する~~（PR #1 で完了）
 2. ~~現行のテストを CI で回す~~（PR #2 で完了）
 3. テストを充実させる
-4. ライブラリを更新する（Go のバージョン、`golang.org/x/xerrors` → 標準の `errors`、`github.com/golang/mock` → `go.uber.org/mock` など）
+4. ~~ライブラリを更新する（Go のバージョン、`golang.org/x/xerrors` → 標準の `errors`、`github.com/golang/mock` → `go.uber.org/mock` など）~~（PR #11 で完了）
 5. ebiten v2 へ移行する
 
 テストを先に充実させるのは、ライブラリ更新と ebiten v2 移行で振る舞いが変わっていないことを確かめるため。

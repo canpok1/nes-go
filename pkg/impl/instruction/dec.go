@@ -1,10 +1,9 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // DEC ...
@@ -34,14 +33,14 @@ func (c *DEC) Execute(op []byte) (cycle int, err error) {
 
 	var addr domain.Address
 	if addr, _, err = c.makeAddress(op); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 
 	var b byte
 	b, err = c.bus.ReadByRecorder(addr)
 	if err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	c.recorder.Data = &b
@@ -49,7 +48,7 @@ func (c *DEC) Execute(op []byte) (cycle int, err error) {
 	ans := b - 1
 	err = c.bus.WriteByCPU(addr, ans)
 	if err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 

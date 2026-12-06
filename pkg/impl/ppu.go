@@ -6,8 +6,6 @@ import (
 	"nes-go/pkg/domain"
 	"nes-go/pkg/impl/component"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // PPU ...
@@ -91,33 +89,33 @@ func (p *PPU) ReadRegisters(addr domain.Address) (byte, error) {
 
 	if addr < 0x2000 && addr > 0x3FFF {
 		target = "-"
-		err = xerrors.Errorf("address is out of range; addr: %#v", addr)
+		err = fmt.Errorf("address is out of range; addr: %#v", addr)
 		return data, err
 	}
 
 	switch addr % 8 {
 	case 0:
 		target = "PPUCTRL"
-		err = xerrors.Errorf("PPURegister[PPUCTRL] is write only; addr: %#v", addr)
+		err = fmt.Errorf("PPURegister[PPUCTRL] is write only; addr: %#v", addr)
 	case 1:
 		target = "PPUMASK"
-		err = xerrors.Errorf("PPURegister[PPUMASK] is write only; addr: %#v", addr)
+		err = fmt.Errorf("PPURegister[PPUMASK] is write only; addr: %#v", addr)
 	case 2:
 		target = "PPUSTATUS"
 		data = p.registers.PPUStatus.ToByte()
 		p.registers.PPUStatus.VBlankHasStarted = false
 	case 3:
 		target = "OAMADDR"
-		err = xerrors.Errorf("PPURegister[OAMADDR] is write only; addr: %#v", addr)
+		err = fmt.Errorf("PPURegister[OAMADDR] is write only; addr: %#v", addr)
 	case 4:
 		target = "OAMDATA"
 		data = p.registers.OAMData
 	case 5:
 		target = "PPUSCROLL"
-		err = xerrors.Errorf("PPURegister[PPUSCROLL] is write only; addr: %#v", addr)
+		err = fmt.Errorf("PPURegister[PPUSCROLL] is write only; addr: %#v", addr)
 	case 6:
 		target = "PPUADDR"
-		err = xerrors.Errorf("PPURegister[PPUADDR] is write only; addr: %#v", addr)
+		err = fmt.Errorf("PPURegister[PPUADDR] is write only; addr: %#v", addr)
 	case 7:
 		ppuaddr := p.registers.PPUAddr.ToFullAddress()
 		target = fmt.Sprintf("PPUDATA(from PPU Memory %#v)", ppuaddr)
@@ -125,7 +123,7 @@ func (p *PPU) ReadRegisters(addr domain.Address) (byte, error) {
 		p.incrementPPUADDR()
 	default:
 		target = "-"
-		err = xerrors.Errorf("address is out of range; addr: %#v", addr)
+		err = fmt.Errorf("address is out of range; addr: %#v", addr)
 	}
 
 	return data, err
@@ -146,7 +144,7 @@ func (p *PPU) WriteRegisters(addr domain.Address, data byte) error {
 
 	if addr < 0x2000 && addr > 0x3FFF && addr != 0x4014 {
 		target = "-"
-		err = xerrors.Errorf("address is out of range; addr: %#v", addr)
+		err = fmt.Errorf("address is out of range; addr: %#v", addr)
 		return err
 	}
 
@@ -165,7 +163,7 @@ func (p *PPU) WriteRegisters(addr domain.Address, data byte) error {
 		p.registers.PPUMask.UpdateAll(data)
 		target = "PPUMASK"
 	case 2:
-		err = xerrors.Errorf("PPURegister[PPUSTATUS] is read only; addr: %#v", addr)
+		err = fmt.Errorf("PPURegister[PPUSTATUS] is read only; addr: %#v", addr)
 		target = "PPUSTATUS"
 	case 3:
 		p.registers.OAMAddr = data
@@ -209,14 +207,14 @@ func (p *PPU) Run(cycle int) (*domain.Screen, error) {
 	for i := 0; i < cycle; i++ {
 		if p.enableOAMDMA {
 			if err := p.execOAMDMA(); err != nil {
-				return nil, xerrors.Errorf(": %w", err)
+				return nil, fmt.Errorf(": %w", err)
 			}
 			continue
 		}
 
 		s, err := p.run1Cycle()
 		if err != nil {
-			return nil, xerrors.Errorf(": %w", err)
+			return nil, fmt.Errorf(": %w", err)
 		}
 		if s != nil {
 			screen = s
@@ -256,17 +254,17 @@ func (p *PPU) run1Cycle() (*domain.Screen, error) {
 				np := domain.NameTablePoint{X: uint8(x), Y: uint8(y)}
 				attribute, err := p.bus.GetAttribute(nameTblIdx, np)
 				if err != nil {
-					return nil, xerrors.Errorf(": %w", err)
+					return nil, fmt.Errorf(": %w", err)
 				}
 
 				paletteNo, err := p.bus.GetPaletteNo(np, attribute)
 				if err != nil {
-					return nil, xerrors.Errorf(": %w", err)
+					return nil, fmt.Errorf(": %w", err)
 				}
 
 				tileIndex, err := p.bus.GetTileNo(nameTblIdx, np)
 				if err != nil {
-					return nil, xerrors.Errorf(": %w", err)
+					return nil, fmt.Errorf(": %w", err)
 				}
 
 				patternTblIdx := p.registers.PPUCtrl.BackgroundPatternTableIndex
@@ -306,12 +304,12 @@ func (p *PPU) run1Cycle() (*domain.Screen, error) {
 			np := domain.NameTablePoint{X: uint8(sx), Y: uint8(sy)}
 			attribute, err := p.bus.GetAttribute(nameTblIdx, np)
 			if err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 
 			paletteNo, err := p.bus.GetPaletteNo(np, attribute)
 			if err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 
 			offset := (s.Attribute & 0x3) << 2
@@ -330,7 +328,7 @@ func (p *PPU) run1Cycle() (*domain.Screen, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, xerrors.Errorf(": %w", err)
+			return nil, fmt.Errorf(": %w", err)
 		}
 	}
 
@@ -351,7 +349,7 @@ func (p *PPU) execOAMDMA() error {
 		// CPUのメモリマップにおけるアドレスからデータを読み込む
 		readData, err := p.bus.ReadByCPU(readAddr)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return err
 		}
 

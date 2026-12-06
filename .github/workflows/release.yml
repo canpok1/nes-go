@@ -27,7 +27,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      # go.mod の go 1.13 は darwin/arm64 に未対応のため、現行の Go を明示する
       - uses: actions/setup-go@v7
         with:
           go-version: stable

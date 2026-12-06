@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/golang/mock/gomock"
+	"go.uber.org/mock/gomock"
 )
 
 const (

@@ -1,6 +1,6 @@
 package domain
 
-import "golang.org/x/xerrors"
+import "fmt"
 
 // NameTablePoint ...
 type NameTablePoint struct {
@@ -11,10 +11,10 @@ type NameTablePoint struct {
 // Validate ...
 func (p NameTablePoint) Validate() error {
 	if p.Y >= 30 {
-		return xerrors.Errorf("y is out of range; y: %v", p.Y)
+		return fmt.Errorf("y is out of range; y: %v", p.Y)
 	}
 	if p.X >= 32 {
-		return xerrors.Errorf("x is out of range; x: %v", p.X)
+		return fmt.Errorf("x is out of range; x: %v", p.X)
 	}
 	return nil
 }
@@ -53,7 +53,7 @@ type MonitorY uint8
 // Validate ...
 func (y MonitorY) Validate() error {
 	if y >= 240 {
-		return xerrors.Errorf("y is out of range; y: %v", y)
+		return fmt.Errorf("y is out of range; y: %v", y)
 	}
 	return nil
 }

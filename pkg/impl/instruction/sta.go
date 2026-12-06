@@ -1,10 +1,9 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // STA ...
@@ -34,21 +33,21 @@ func (c *STA) Execute(op []byte) (cycle int, err error) {
 
 	var addr domain.Address
 	if addr, _, err = c.makeAddress(op); err != nil {
-		err = xerrors.Errorf("failed to exec, address is nil; mnemonic: %#v, op: %#v", mne, op)
+		err = fmt.Errorf("failed to exec, address is nil; mnemonic: %#v, op: %#v", mne, op)
 		return
 	}
 
 	var b byte
 	b, err = c.bus.ReadByRecorder(addr)
 	if err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	c.recorder.Data = &b
 
 	err = c.bus.WriteByCPU(addr, c.registers.A)
 	if err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	return

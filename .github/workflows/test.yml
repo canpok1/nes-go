@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # go.mod の go 1.13 は古すぎるため、現行の Go を明示する
+      # golangci-lint が go.mod の版より新しい Go を要するため、最新の安定版を使う
       - uses: actions/setup-go@v7
         with:
           go-version: stable

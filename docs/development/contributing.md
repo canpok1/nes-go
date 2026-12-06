@@ -2,7 +2,7 @@
 
 ## 前提条件
 
-- Go: `go.mod` は `go 1.13` のままだが、CI は `go-version: stable`（最新の安定版）で動かしている。手元も最新の安定版でよい
+- Go: 1.25 以上（`go.mod` の `go 1.25.0`）。CI は `go-version: stable`（最新の安定版）で動かしている。手元が Go 1.21 以上なら、古くてもツールチェーンの自動切り替えで必要な版が取得される（golangci-lint v2.15.0 は Go 1.26 以上を要し、`make lint` のときはその版が取得される）
 - ebiten v1.10.2 が cgo で GL / X11（macOS では Cocoa）を使うため、`pkg/frontend` と `cmd` のビルドに C コンパイラが要る
 - Linux では次のパッケージが要る（CI と同じ）
 
@@ -54,8 +54,8 @@ README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` �
 
 | ツール | 何を守らせるか | 設定 |
 |---|---|---|
-| golangci-lint の depguard | レイヤー間の依存ルール（[architecture.md](./architecture.md#依存方向)） | `.golangci.yml` |
-| golangci-lint の forbidigo | `fmt.Errorf`・標準の `errors.New`・`fmt.Print*`・標準の `log` を使わない（[coding-rules.md](./coding-rules.md)） | `.golangci.yml` |
+| golangci-lint の depguard | レイヤー間の依存ルール（[architecture.md](./architecture.md#依存方向)）。置き換え済みの `golang.org/x/xerrors`・`github.com/golang/mock` を import しない | `.golangci.yml` |
+| golangci-lint の forbidigo | `fmt.Print*`・標準の `log` を使わない（[coding-rules.md](./coding-rules.md)） | `.golangci.yml` |
 | golangci-lint の基本セット | errcheck・govet・ineffassign・staticcheck・unused・misspell、gofmt | `.golangci.yml` |
 | `make check-mock` | interface を変えたらモックを作り直す（[testing.md](./testing.md#モックの作り直し)） | `Makefile` |
 | `make check-tidy` | `go.mod` / `go.sum` を整理しておく | `Makefile` |

@@ -1,7 +1,7 @@
 # 開発ルールのチェックは CI（.github/workflows/test.yml）もこのターゲットを使う
 
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-MOCKGEN       := go run github.com/golang/mock/mockgen@v1.4.0
+MOCKGEN       := go run go.uber.org/mock/mockgen@v0.6.0
 
 # エミュレータ本体（ebiten に依存しないパッケージ）。cgo なし・画面なしでテストできる
 # ebiten を使ってよい pkg/frontend と cmd 以外のすべて（新しいパッケージは自動で含まれる）

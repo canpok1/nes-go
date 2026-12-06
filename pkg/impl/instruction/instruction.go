@@ -1,11 +1,10 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/impl/component"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // Instruction ...
@@ -226,7 +225,7 @@ func (b *BaseInstruction) FetchAsOperand() (op []byte, err error) {
 		var d byte
 		d, err = b.fetch()
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 		op = []byte{d}
@@ -241,21 +240,21 @@ func (b *BaseInstruction) FetchAsOperand() (op []byte, err error) {
 		var l byte
 		l, err = b.fetch()
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
 		var h byte
 		h, err = b.fetch()
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
 		op = []byte{l, h}
 		return
 	default:
-		err = xerrors.Errorf("failed to fetch operands, AddressingMode is unsupported; mode: %#v", b.ocp.AddressingMode)
+		err = fmt.Errorf("failed to fetch operands, AddressingMode is unsupported; mode: %#v", b.ocp.AddressingMode)
 		return
 	}
 }
@@ -333,14 +332,14 @@ func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCross
 		var l byte
 		l, err = b.bus.ReadByCPU(destL)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
 		var h byte
 		h, err = b.bus.ReadByCPU(destH)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
@@ -358,14 +357,14 @@ func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCross
 		var h byte
 		h, err = b.bus.ReadByCPU(destH)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
 		var l byte
 		l, err = b.bus.ReadByCPU(destL)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
@@ -392,14 +391,14 @@ func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCross
 		var addrL byte
 		addrL, err = b.bus.ReadByCPU(destL)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
 		var addrH byte
 		addrH, err = b.bus.ReadByCPU(destH)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return
 		}
 
@@ -407,12 +406,12 @@ func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCross
 		b.recorder.AddAddress(addr)
 		return
 	default:
-		err = xerrors.Errorf("failed to make address, AddressingMode is not supported; mode: %#v", b.ocp.AddressingMode)
+		err = fmt.Errorf("failed to make address, AddressingMode is not supported; mode: %#v", b.ocp.AddressingMode)
 		return
 	}
 }
 
 // Execute ...
 func (c *BaseInstruction) Execute(op []byte) (cycle int, err error) {
-	return 0, xerrors.Errorf("failed to exec, mnemonic is not supported; mnemonic: %#v", c.ocp.AddressingMode)
+	return 0, fmt.Errorf("failed to exec, mnemonic is not supported; mnemonic: %#v", c.ocp.AddressingMode)
 }

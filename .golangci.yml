@@ -46,6 +46,15 @@ linters:
           deny:
             - pkg: nes-go/pkg/impl
               desc: pkg/frontend は pkg/impl 配下に依存しない（docs/development/architecture.md）
+        # 置き換え済みの古いライブラリを使わない
+        deprecated-libs:
+          files:
+            - "$all"
+          deny:
+            - pkg: golang.org/x/xerrors
+              desc: エラーは標準の errors / fmt.Errorf で作る（docs/development/coding-rules.md）
+            - pkg: github.com/golang/mock
+              desc: モックは go.uber.org/mock を使う（docs/development/testing.md）
         # cmd はどこからも import しない
         no-cmd:
           files:
@@ -89,11 +98,6 @@ linters:
     forbidigo:
       analyze-types: true
       forbid:
-        - pattern: ^fmt\.Errorf$
-          msg: エラーは xerrors.Errorf で作る（docs/development/coding-rules.md）
-        - pattern: ^errors\.New$
-          pkg: ^errors$
-          msg: エラーは xerrors.New / xerrors.Errorf で作る（docs/development/coding-rules.md）
         - pattern: ^fmt\.Print(f|ln)?$
           msg: 出力は nes-go/pkg/log を使う（docs/development/coding-rules.md）
         - pattern: ^log\..*$
