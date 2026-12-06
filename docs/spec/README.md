@@ -10,7 +10,7 @@ nes-go を実装・レビューするときに参照する、NES（NTSC 版フ�
 |---|---|---|
 | [cpu.md](./cpu.md) | CPU（2A03 の 6502 部分）：レジスタ、フラグ、アドレッシングモード、サイクル数、割り込み | `pkg/impl/cpu.go`、`pkg/impl/instruction/`、`pkg/impl/component/cpuregisters.go` |
 | [ppu.md](./ppu.md) | PPU（2C02）：レジスタ `$2000`〜`$2007`、内部レジスタ v / t / x / w、スクロール、フレームのタイミング、描画、スプライト、スプライト0ヒット、パレット | `pkg/impl/ppu2.go`、`pkg/impl/component/` の PPU 関係、`pkg/domain/vram.go` |
-| [apu.md](./apu.md) | APU：レジスタ `$4000`〜`$4017`、フレームカウンタ、長さカウンタ、矩形波・エンベロープ・スイープ・ミキサー | `pkg/impl/apu.go`、`pkg/impl/component/apu*.go`、`pkg/impl/bus.go`（`$4000`〜`$4017` の入口） |
+| [apu.md](./apu.md) | APU：レジスタ `$4000`〜`$4017`、フレームカウンタ、長さカウンタ、矩形波・エンベロープ・スイープ・三角波・ノイズ・ミキサー | `pkg/impl/apu.go`、`pkg/impl/component/apu*.go`、`pkg/impl/bus.go`（`$4000`〜`$4017` の入口） |
 | [memory-map.md](./memory-map.md) | CPU と PPU のアドレス空間、ミラー、割り込みベクタ、OAMDMA | `pkg/impl/bus.go` |
 | [cartridge.md](./cartridge.md) | iNES ファイル形式、マッパー0（NROM）、ネームテーブルのミラーリング | `pkg/domain/rom.go` |
 | [controller.md](./controller.md) | 標準コントローラ（`$4016` / `$4017`） | `pkg/frontend/pad.go`、`pkg/domain/pad.go`、`pkg/headless/script.go`、`pkg/impl/bus.go` |

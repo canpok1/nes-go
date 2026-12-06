@@ -348,7 +348,7 @@ func (s *testAudioSink) Write(samples []float32) {
 	s.writes++
 }
 
-func TestAPUPulseSound(t *testing.T) {
+func TestAPUChannelSound(t *testing.T) {
 	tests := []struct {
 		name     string
 		writes   []apuWrite
@@ -378,6 +378,30 @@ func TestAPUPulseSound(t *testing.T) {
 			},
 			wantFreq: 881,
 			wantPeak: 0.05,
+		},
+		{
+			// 三角波は 32 ステップで、タイマーは CPU クロック。t = 126 なら 1,789,773 ÷ (32 × 127) ≒ 440 Hz
+			name: "when triangle plays timer 126, output about 440 Hz",
+			writes: []apuWrite{
+				{0x4015, 0x04},
+				{0x4008, 0xFF},
+				{0x400A, 126},
+				{0x400B, 0x08},
+			},
+			wantFreq: 440,
+			wantPeak: 0.05,
+		},
+		{
+			// 線形カウンタのリロード値が 0 なら、三角波は止まって鳴らない
+			name: "when triangle linear counter is 0, output silence",
+			writes: []apuWrite{
+				{0x4015, 0x04},
+				{0x4008, 0x80},
+				{0x400A, 126},
+				{0x400B, 0x08},
+			},
+			wantFreq: 0,
+			wantPeak: 0.001,
 		},
 		{
 			// $4015 で有効にしていないチャンネルは鳴らない
@@ -441,6 +465,60 @@ func TestAPUPulseSound(t *testing.T) {
 			}
 			if freq < tt.wantFreq-3 || freq > tt.wantFreq+3 {
 				t.Errorf("wrong frequency\ngot : %v Hz\nwant: %v Hz", freq, tt.wantFreq)
+			}
+		})
+	}
+}
+
+func TestAPUNoiseSound(t *testing.T) {
+	tests := []struct {
+		name       string
+		writes     []apuWrite
+		wantSilent bool
+	}{
+		{
+			name: "when noise is enabled and length counter is loaded, output sound",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x3F},
+				{0x400E, 0x04},
+				{0x400F, 0x08},
+			},
+		},
+		{
+			// $4015 で有効にしていないと長さカウンタがロードされず、鳴らない
+			name: "when noise is not enabled, output silence",
+			writes: []apuWrite{
+				{0x400C, 0x3F},
+				{0x400E, 0x04},
+				{0x400F, 0x08},
+			},
+			wantSilent: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := &testAudioSink{sampleRate: 48000}
+			a := NewAPU()
+			a.SetAudioSink(sink)
+			for _, w := range tt.writes {
+				a.WriteRegister(w.addr, w.data)
+			}
+			for c := 0.0; c < cpuClockHz/4; c += 4 {
+				a.Run(4)
+			}
+			a.FlushAudio()
+
+			var peak float32
+			for _, v := range sink.samples[2400:] {
+				peak = max(peak, v, -v)
+			}
+			if tt.wantSilent && peak >= 0.001 {
+				t.Errorf("wrong peak\ngot : %v\nwant: less than 0.001", peak)
+			}
+			if !tt.wantSilent && peak < 0.02 {
+				t.Errorf("wrong peak\ngot : %v\nwant: at least 0.02", peak)
 			}
 		})
 	}
