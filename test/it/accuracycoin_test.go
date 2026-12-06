@@ -17,8 +17,10 @@ import (
 const (
 	ACCURACYCOIN_ROM_PATH      = "../roms/accuracycoin/AccuracyCoin.nes"
 	ACCURACYCOIN_EXPECTED_PATH = "../roms/accuracycoin/expected.tsv"
-	// メニューが出てから START を押すと全項目を順に実行し、約 2,900 フレームで結果の表が出る
+	// メニューが出てから START を押すと全項目を順に実行し、約 2,900 フレームで結果の表が出る。余裕を見て 3,100 フレーム動かす
 	ACCURACYCOIN_SCRIPT = "120 -\n5 START\n2975 -\n"
+	// 結果の表を出すときに、AccuracyCoin が実行した項目の数を数える RAM（PostAllTestTally）
+	ACCURACYCOIN_TALLY_ADDR = 0x0037
 )
 
 var updateAccuracyCoin = flag.Bool("update-accuracycoin", false, "AccuracyCoin の結果で expected.tsv を書き直す")
@@ -125,6 +127,16 @@ func TestAccuracyCoin(t *testing.T) {
 		}
 	}
 
+	// 全項目を実行し終えて結果の表が出ていることを先に確かめる（入力が効かない・フレームが足りないときに、
+	// 「全項目が不一致」や、-update-accuracycoin で未実行の結果を書いてしまうことを防ぐ）
+	tally, err := bus.ReadByRecorder(ACCURACYCOIN_TALLY_ADDR)
+	if err != nil {
+		t.Fatalf("failed to read tally\nerr: %v", err)
+	}
+	if int(tally) != len(cases) {
+		t.Fatalf("failed to run all tests, result table is not shown\ngot : %v tests\nwant: %v tests", tally, len(cases))
+	}
+
 	got := make([]accuracyCoinCase, len(cases))
 	passed := 0
 	for i, c := range cases {
@@ -140,14 +152,22 @@ func TestAccuracyCoin(t *testing.T) {
 	}
 	t.Logf("AccuracyCoin: %d / %d passed", passed, len(cases))
 
+	for _, c := range got {
+		if c.result == "NOT_RUN" {
+			t.Fatalf("failed to run all tests, a test is not run\ntest: %v / %v (%#04x)", c.suite, c.name, c.addr)
+		}
+	}
+
 	if *updateAccuracyCoin {
 		writeAccuracyCoinExpected(t, got)
 		return
 	}
 
 	for i, c := range cases {
-		if got[i].result != c.result {
-			t.Errorf("wrong result\ntest: %v / %v (%#04x)\ngot : %v\nwant: %v", c.suite, c.name, c.addr, got[i].result, c.result)
-		}
+		t.Run(fmt.Sprintf("when %v / %v, result is %v", c.suite, c.name, c.result), func(t *testing.T) {
+			if got[i].result != c.result {
+				t.Errorf("wrong result\naddr: %#04x\ngot : %v\nwant: %v", c.addr, got[i].result, c.result)
+			}
+		})
 	}
 }
