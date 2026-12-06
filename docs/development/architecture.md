@@ -43,6 +43,10 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
 - `pkg/domain` から `pkg/impl` 配下や ebiten への import
 - `pkg/impl/component` や `pkg/impl/instruction` から ebiten への import
 
+この依存ルールは golangci-lint の depguard で検査している（`.golangci.yml` の `depguard.rules`、`make lint`）。新しいパッケージを足すときは、ここと `.golangci.yml` の両方に置き場所と依存してよい先を書き足す。
+
+なお `domain → impl` のような逆向きの import は、そもそも Go の import 循環としてコンパイルエラーになる。depguard が実際に効くのは、ebiten の使用箇所の制限と、これから足すパッケージの依存の向きである。
+
 （推測）ebiten v2 への移行や、描画・入力のコアからの分離を見据えると、ebiten を触るファイルを増やさないことが重要になる。
 
 ## 各パッケージの置き場所の目安

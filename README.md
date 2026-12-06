@@ -37,6 +37,9 @@ xvfb-run -a go test ./...  # Linux
 # フォーマット
 gofmt -w .
 
+# 開発ルールのチェック（gofmt・vet・golangci-lint・モック差分・go mod tidy 差分）
+make check
+
 # ビルド
 go build -o {出力ファイル名} {ビルド対象のmain.go}
 ```

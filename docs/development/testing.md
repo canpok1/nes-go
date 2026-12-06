@@ -72,14 +72,19 @@ mRenderer.EXPECT().Run().AnyTimes()
 生成コマンドはリポジトリに残っていないが、生成ファイルの先頭の `Source:` 行から次のコマンドと分かる。v1.4.0 の mockgen で `pkg/mock_domain/pad.go` が完全に一致することを確認した。
 
 ```bash
-go install github.com/golang/mock/mockgen@v1.4.0
+make mock
+```
+
+中身は次の2行（`go run github.com/golang/mock/mockgen@v1.4.0` で実行するので、mockgen のインストールは要らない）。
+
+```bash
 mockgen -source=pkg/domain/interfaces.go -destination=pkg/mock_domain/mocks.go -package=mock_domain
 mockgen -source=pkg/domain/pad.go        -destination=pkg/mock_domain/pad.go   -package=mock_domain
 ```
 
-`pkg/domain/interfaces.go` か `pkg/domain/pad.go` の interface を変えたら、このコマンドで作り直してコミットに含める。
+`pkg/domain/interfaces.go` か `pkg/domain/pad.go` の interface を変えたら、`make mock` で作り直してコミットに含める。作り直し忘れは `make check-mock`（CI でも実行）で分かる。
 
-> 注意：現在の `pkg/mock_domain/mocks.go` は古く、`Bus` に後から足された `ReadByRecorder` が入っていない（上のコマンドで作り直すと差分が出る）。`MockBus` を使う前に作り直す必要がある。
+> 注意：現在の `pkg/mock_domain/mocks.go` は古く、`Bus` に後から足された `ReadByRecorder` が入っていない（`make check-mock` で差分が出る）。`MockBus` を使う前に作り直す必要がある。
 
 ## nestest 照合テスト（`test/it/cpu_test.go`）
 
