@@ -26,7 +26,7 @@ go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tm
 # nestest を $C000 から実行して実行ログを出す（リポジトリのルートで実行する）
 go run ./cmd/cpu-test
 
-# テスト以外のチェックをまとめて実行（check-fmt・vet・lint・check-mock・check-tidy）
+# テスト以外のチェックをまとめて実行（check-fmt・vet・lint・lint-web・check-mock・check-tidy）
 make check
 
 # チェックとテストをすべて
@@ -37,6 +37,8 @@ make fmt         # gofmt -w .
 make check-fmt   # gofmt されていないファイルがあれば失敗
 make vet         # go vet ./...
 make lint        # golangci-lint（設定は .golangci.yml）
+make lint-web    # ブラウザ版（GOOS=js GOARCH=wasm）として go vet と golangci-lint をかける（*_js.go を検査するため。golangci-lint は build/bin に入れる）
+make web         # ブラウザ版を build/web に作る（WEB_VERSION=v0.1.0 でページに出す版を指定。後述の「ブラウザ版」）
 make mock        # pkg/domain の interface からモックを作り直す
 make check-mock  # モックを作り直して差分が出たら失敗
 make check-tidy  # go mod tidy で差分が出たら失敗
@@ -52,6 +54,28 @@ go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
 - `check-mock` と `check-tidy` は、作り直したモックや整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
 - golangci-lint v2.15.0 は Go 1.26 以上を要する。手元の Go が古くても、Go のツールチェーン自動切り替えで新しい Go が取得される
 - Linux で `make check`（vet・lint）と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（`pkg/frontend` と `cmd` の ebiten の cgo を型検査・ビルドするため）。画面（Xvfb）は要らない
+
+## ブラウザ版
+
+`make web` で、WebAssembly（`GOOS=js GOARCH=wasm`）でビルドした `cmd/nes-go` と、それを動かすページを `build/web` に作る。cgo も GL / X11 も要らない。
+
+```bash
+make web
+python3 -m http.server -d build/web 8000   # http://localhost:8000/ を開く（file:// では WebAssembly を読めない）
+```
+
+| ファイル | 内容 |
+|---|---|
+| `web/index.html` | 説明・キー操作・「ROM ファイルを開く」ボタンのあるページ。エミュレータは iframe（`game.html`）で読み込む。`__VERSION__` を `make web` が `WEB_VERSION` に置き換える |
+| `web/game.html` | WebAssembly を動かすページ。ファイルを選ぶ画面（`nesgoPickFile`）と、選んだファイルを Go へ渡す処理（`nesgoReceiveFile`）を持つ |
+| `wasm_exec.js` | Go に付いてくる WebAssembly の起動用スクリプト。`make web` が `$(go env GOROOT)/lib/wasm/` から写す |
+
+デスクトップ版との違いは `cmd/nes-go/platform_js.go`・`pkg/frontend/*_js.go`・`launcher.BrowserOptions` にまとめてある。
+
+- ブラウザはファイルをパスで開けないので、ROM と入力スクリプトはドラッグ&ドロップかファイルを選ぶ画面で中身を受け取る（`Launcher.DropFiles`）。フォルダをたどる画面・ROM のフォルダ・Quit は出さない
+- 設定と最近使った ROM の中身は localStorage（キーは `nes-go/` で始まる）に置く。入りきらないときは最近使った ROM の古いものから忘れる
+- 音はブラウザの決まりで、ページをクリックするかキーを押してから鳴る。ebiten がまとめて読むので、リングバッファの上限をデスクトップより多くしている（`pkg/frontend/audio_js.go`）
+- Go の WebAssembly は1スレッドで動き、ネイティブより4倍ほど遅い。CPU の命令ごとの割り当てと defer を避けているのはこのため（AccuracyCoin の 1200 フレームで、ネイティブ約 370 fps に対し Node.js の WebAssembly で約 85 fps）
 
 ## 実 ROM での動作確認（ヘッドレス）
 
@@ -117,21 +141,26 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
-| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make check-roms`（cc65 を入れて実行） → `make test`（`make test-core` を含む） |
+| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make lint-web` → `make web` → `make check-mock` → `make check-tidy` → `make check-roms`（cc65 を入れて実行） → `make test`（`make test-core` を含む） |
 | `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
-| `release.yml` | ubuntu-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go`）に添付、`v*` タグの push で GitHub Release に登録 |
+| `release.yml` | ubuntu-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go`）に添付、`v*` タグの push で GitHub Release に登録。あわせてブラウザ版を `make web` で作り、`v*` タグのときは GitHub Pages に置く |
 
 - 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）（`.goreleaser.yaml`）。macOS と Windows は `CGO_ENABLED=0` で ubuntu からクロスビルドする。Linux は cgo が要るため、ランナーと同じ amd64 だけ
 - PR を出す前に、手元で `make check` と `make test` を通しておく
 
 ## リリース
 
-`v*` 形式のタグを push すると GitHub Release にバイナリが登録される。
+`v*` 形式のタグを push すると GitHub Release にバイナリが登録され、ブラウザ版が GitHub Pages（https://canpok1.github.io/nes-go/）に置かれる。GitHub のリリースの画面で新しいタグを作ってリリースしても、タグが push されるので同じく動く。
 
 ```bash
 git tag v0.1.0
 git push origin v0.1.0
 ```
+
+GitHub Pages に置くには、リポジトリの設定が2つ要る（最初の1回だけ）。
+
+1. Settings → Pages の「Build and deployment」の Source を「GitHub Actions」にする
+2. Settings → Environments → `github-pages` の「Deployment branches and tags」に、タグ `v*` を許可するルールを足す（既定では master ブランチからしか置けず、タグからのデプロイが環境の保護ルールで止まる）
 
 ## ブランチと PR
 

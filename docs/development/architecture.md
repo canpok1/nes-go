@@ -5,8 +5,10 @@
 ## パッケージ構成
 
 ```
-cmd/nes-go/           本体。ebiten のウィンドウで、メニューから選んだ ROM（引数があればその ROM）を動かす
+cmd/nes-go/           本体。ebiten のウィンドウで、メニューから選んだ ROM（引数があればその ROM）を動かす。
+                      GOOS=js でビルドするとブラウザ版になる（platform_js.go・platform_other.go で設定の置き場所と ROM の開き方を分ける）
 cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
+web/                  ブラウザ版のページ（make web が build/web に WebAssembly と一緒に置く）
 cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で、画面と音を MP4 で保存する
 pkg/domain/           NES 全体のループ（NES 構造体）、interface 定義、iNES ヘッダの解析、VRAM、
                       定数表（オペコード表・パレット）、実行ログ（Recorder）
@@ -23,7 +25,10 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
   audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
   app.go              ウィンドウ（ebiten.Game の実装）。ゲームの画面にメニューを重ねて描き、キー・マウス・ドラッグ&ドロップを pkg/launcher に渡す
+  browser_js.go       ブラウザ版だけ。localStorage（launcher.Storage の実装）と、ページのファイルを選ぶ画面から届くファイルの受け取り
+  audio_js.go・audio_other.go  音のリングバッファの上限（ブラウザとデスクトップで違う）
 pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
+                      ブラウザ版（BrowserOptions）では ROM を中身で受け取り、設定と最近使った ROM の中身を Storage に置く。
                       ゲーム中の入力スクリプトの再生（pkg/headless の PlaybackPad）。ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
 pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink、画面と音を ffmpeg で MP4 にする VideoWriter。ebiten を使わない
                       （cmd/nes-headless とテストが使う）。手の操作と入力スクリプトの再生を切り替える PlaybackPad（pkg/launcher が使う）

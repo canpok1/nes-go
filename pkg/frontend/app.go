@@ -49,6 +49,19 @@ type App struct {
 
 	cursorX, cursorY int              // 前のゲームループでのマウスの位置
 	wheel            wheelAccumulator // ホイールの回転
+
+	files FileSource // ゲームループの外から届くファイル（ブラウザでファイルを選ぶ画面から選んだもの）。nil なら無い
+}
+
+// FileSource ... ゲームループの外から届くファイル。App が毎フレーム受け取って Launcher に渡す
+type FileSource interface {
+	// TakeFiles ... 前に呼んでから届いたファイル
+	TakeFiles() []launcher.File
+}
+
+// SetFileSource ... ゲームループの外から届くファイルの受け取り先を設定する（ブラウザ）
+func (a *App) SetFileSource(s FileSource) {
+	a.files = s
 }
 
 // NewApp ... scale はウィンドウの大きさ（NES の解像度の何倍か）。waitFrame は NewRenderer と同じ。
@@ -79,8 +92,15 @@ func (a *App) Update() error {
 	l := a.launcher
 	l.Update()
 
-	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
+	paths, files := droppedFiles(ebiten.DroppedFiles())
+	if len(paths) > 0 {
 		l.Drop(paths)
+	}
+	if a.files != nil {
+		files = append(files, a.files.TakeFiles()...)
+	}
+	if len(files) > 0 {
+		l.DropFiles(files)
 	}
 
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) || (l.MenuVisible() && inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) {
@@ -170,23 +190,33 @@ func repeated(k ebiten.Key) bool {
 	return d == 1 || (d > keyRepeatDelay && d%keyRepeatInterval == 0)
 }
 
-// droppedPaths ... ウィンドウに落としたファイルとフォルダの実際のパス
-func droppedPaths(fsys fs.FS) []string {
+// droppedFiles ... ウィンドウに落としたファイルとフォルダ。実際のパスが分かるもの（デスクトップ）はパスで、
+// 分からないもの（ブラウザ）は中身を読んで返す。ブラウザではフォルダを受け取らない
+func droppedFiles(fsys fs.FS) (paths []string, files []launcher.File) {
 	if fsys == nil {
-		return nil
+		return nil, nil
 	}
 	ents, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		log.Warn("failed to read dropped files: %v", err)
-		return nil
+		return nil, nil
 	}
-	paths := []string{}
 	for _, e := range ents {
 		if p, ok := e.(ebiten.AbsPather); ok {
 			paths = append(paths, p.AbsPath())
+			continue
 		}
+		if e.IsDir() {
+			continue
+		}
+		data, err := fs.ReadFile(fsys, e.Name())
+		if err != nil {
+			log.Warn("failed to read dropped file; name: %v: %v", e.Name(), err)
+			continue
+		}
+		files = append(files, launcher.File{Name: e.Name(), Data: data})
 	}
-	return paths
+	return paths, files
 }
 
 // Draw ... ebiten.Game の実装。ゲームの画面を描き、メニューを開いていれば重ねて描く

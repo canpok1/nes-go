@@ -2,6 +2,10 @@
 
 Go で書かれた NES（ファミコン）エミュレータ。開発ルールは [docs/development/](docs/development/) を参照してください。
 
+## ブラウザで動かす
+
+https://canpok1.github.io/nes-go/ を開き、手元の ROM ファイル（`.nes`）をドラッグ&ドロップするか「ROM ファイルを開く」から選ぶと動きます。ROM はブラウザの中だけで動かし、どこにも送りません。最近使った ROM はそのブラウザの localStorage に保存します（容量が足りなければ古いものから忘れます）。フォルダをたどるメニューと Quit はありません。音は画面をクリックするかキーを押してから鳴り始めます。リリースのたびに更新されます。
+
 ## ビルド済みバイナリで動かす
 
 [Releases](https://github.com/canpok1/nes-go/releases) から環境に合うファイルをダウンロードして展開します。
@@ -51,7 +55,7 @@ Linux 版は GL / X11 のライブラリ（`libgl1`・`libx11-6` など。デス
 
 ## リリース手順
 
-`v*` 形式のタグを push すると、GitHub Actions（ubuntu ランナー）上で GoReleaser が動き、GitHub Release にバイナリが登録されます。
+`v*` 形式のタグを push すると、GitHub Actions（ubuntu ランナー）上で GoReleaser が動き、GitHub Release にバイナリが登録されます。あわせてブラウザ版が GitHub Pages に置かれます（最初に要るリポジトリの設定は [contributing.md](docs/development/contributing.md#リリース)）。
 
 ```
 git tag v0.1.0
@@ -86,4 +90,8 @@ make check-roms
 
 # ビルド
 go build -o {出力ファイル名} {ビルド対象のmain.go}
+
+# ブラウザ版を build/web に作り、手元で配って http://localhost:8000/ で見る
+make web
+python3 -m http.server -d build/web 8000
 ```

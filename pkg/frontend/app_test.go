@@ -2,6 +2,7 @@ package frontend
 
 import (
 	"io/fs"
+	"nes-go/pkg/launcher"
 	"reflect"
 	"testing"
 	"testing/fstest"
@@ -94,19 +95,32 @@ func TestWheelAccumulator(t *testing.T) {
 	}
 }
 
-func TestDroppedPaths(t *testing.T) {
+func TestDroppedFiles(t *testing.T) {
 	tests := []struct {
-		name string
-		fsys fs.FS
-		want []string
+		name      string
+		fsys      fs.FS
+		wantPaths []string
+		wantFiles []launcher.File
 	}{
-		{name: "when nothing is dropped, return nil", fsys: nil, want: nil},
-		{name: "when entries do not have real path, skip them", fsys: fstest.MapFS{"a.nes": {}}, want: []string{}},
+		{name: "when nothing is dropped, return nil", fsys: nil},
+		{
+			name:      "when entries do not have real path, read their contents",
+			fsys:      fstest.MapFS{"a.nes": {Data: []byte("rom")}, "b.txt": {Data: []byte("1 A\n")}},
+			wantFiles: []launcher.File{{Name: "a.nes", Data: []byte("rom")}, {Name: "b.txt", Data: []byte("1 A\n")}},
+		},
+		{
+			name: "when folder without real path is dropped, skip it",
+			fsys: fstest.MapFS{"roms/a.nes": {Data: []byte("rom")}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := droppedPaths(tt.fsys); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("wrong paths\ngot : %#v\nwant: %#v", got, tt.want)
+			paths, files := droppedFiles(tt.fsys)
+			if !reflect.DeepEqual(paths, tt.wantPaths) {
+				t.Errorf("wrong paths\ngot : %#v\nwant: %#v", paths, tt.wantPaths)
+			}
+			if !reflect.DeepEqual(files, tt.wantFiles) {
+				t.Errorf("wrong files\ngot : %#v\nwant: %#v", files, tt.wantFiles)
 			}
 		})
 	}

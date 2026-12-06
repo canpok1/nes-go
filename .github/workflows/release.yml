@@ -1,6 +1,6 @@
 name: release
 
-# - v* タグの push: GitHub Release にバイナリを登録する
+# - v* タグの push: GitHub Release にバイナリを登録し、ブラウザ版（make web）を GitHub Pages に置く
 # - ブランチ（master・作業ブランチ）の push / 手動実行: スナップショットをビルドして Artifacts に添付する
 #   PR のチェックにも、PR ブランチへの push で走ったこの結果が表示される
 on:
@@ -63,3 +63,41 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+
+  # ブラウザ版（WebAssembly）を作る。タグのときは GitHub Pages に置く artifact にする
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Build browser version
+        run: make web WEB_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }}
+
+      - name: Upload pages artifact (tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+  # GitHub Pages に置く。リポジトリの Settings → Pages の Source を「GitHub Actions」にし、
+  # Settings → Environments → github-pages の Deployment branches and tags に v* のタグを許可しておく（docs/development/contributing.md）
+  deploy-pages:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

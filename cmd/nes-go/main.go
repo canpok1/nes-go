@@ -7,7 +7,6 @@ import (
 	"nes-go/pkg/launcher"
 	"nes-go/pkg/log"
 	"os"
-	"path/filepath"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -81,13 +80,14 @@ func main() {
 		return nes
 	}
 
-	l := launcher.New(launcher.Options{
+	opts := launcher.Options{
 		NewMachine: newMachine,
 		Renderer:   app.Renderer(),
 		Pad:        makePad1(),
-		ConfigPath: configPath(),
-		HomeDir:    homeDir(),
-	})
+	}
+	// 設定の置き場所と ROM の開き方は、デスクトップとブラウザで違う（platform_*.go）
+	setupPlatform(app, &opts)
+	l := launcher.New(opts)
 
 	// ROM を指定して起動したときは、すぐに動かす。指定が無ければ（または開けなければ）メニューから選ぶ
 	if len(os.Args) >= 2 {
@@ -99,24 +99,6 @@ func main() {
 	if err := app.Run(l); err != nil {
 		panic(err)
 	}
-}
-
-// configPath ... 設定（最近使った ROM・ROM のフォルダ）を保存するファイル。決められなければ空（保存しない）
-func configPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		log.Warn("config is not saved: %v", err)
-		return ""
-	}
-	return filepath.Join(dir, "nes-go", "config.json")
-}
-
-func homeDir() string {
-	dir, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return dir
 }
 
 func makePad1() domain.Pad {

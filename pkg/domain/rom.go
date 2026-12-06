@@ -151,3 +151,12 @@ func FetchROM(romPath string) (*ROM, error) {
 
 	return r, nil
 }
+
+// ParseROM ... ファイルから読んだ ROM の中身（iNES 形式）を解析する。ファイルを開けない環境（ブラウザ）で使う
+func ParseROM(data []byte) (*ROM, error) {
+	r, err := parseROM(data)
+	if err != nil {
+		return nil, fmt.Errorf("failed parse rom: %w", err)
+	}
+	return r, nil
+}
