@@ -528,6 +528,57 @@ func TestPPU2FrameTiming(t *testing.T) {
 	}
 }
 
+func TestPPU2RunReturnsScreen(t *testing.T) {
+	tests := []struct {
+		name       string
+		scanline   uint16
+		dot        uint16
+		cycle      int
+		wantScreen bool
+	}{
+		{
+			name:       "when run stops at post-render line, it returns screen",
+			scanline:   239,
+			dot:        340,
+			cycle:      1,
+			wantScreen: true,
+		},
+		{
+			// OAMDMA の停止などで1回に進めるドット数が多いとき
+			name:       "when run passes over post-render line, it returns screen",
+			scanline:   239,
+			dot:        340,
+			cycle:      341 * 3,
+			wantScreen: true,
+		},
+		{
+			name:       "when run does not reach post-render line, it returns nil",
+			scanline:   238,
+			dot:        0,
+			cycle:      341,
+			wantScreen: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewPPU2().(*PPU2)
+			p.SetBus(&fakePPUBus{})
+			p.SetRecorder(&domain.Recorder{})
+			p.scanline = tt.scanline
+			p.dot = tt.dot
+
+			screen, err := p.Run(tt.cycle)
+			if err != nil {
+				t.Fatalf("failed to run\nerr: %v", err)
+			}
+			if got := screen != nil; got != tt.wantScreen {
+				t.Errorf("wrong screen\ngot : %v\nwant: %v", got, tt.wantScreen)
+			}
+		})
+	}
+}
+
 func TestPPU2VBlankAndNMI(t *testing.T) {
 	tests := []struct {
 		name       string

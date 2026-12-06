@@ -227,8 +227,9 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 	}
 
 	// 0x8000～0xFFFF	PRG-ROM
+	// マッパー0 では書き込んでも何も起きないので無視する
 	if addr >= 0x8000 {
-		return fmt.Errorf("cannot write PRG-ROM; addr: %#v", addr)
+		return nil
 	}
 
 	return fmt.Errorf("addr out of range; addr: %#v", addr)
@@ -320,8 +321,9 @@ func (b *Bus) WriteByPPU(addr domain.Address, data byte) error {
 
 	// 0x0000～0x1FFF	パターンテーブル
 	if addr <= 0x1FFF {
+		// CHR-ROM への書き込みは何も起きないので無視する
 		if !b.chrWritable {
-			return fmt.Errorf("pattern table (CHR-ROM) is read only; addr: %#v", addr)
+			return nil
 		}
 		(*b.charactorROM)[addr] = data
 		return nil

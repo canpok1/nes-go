@@ -42,6 +42,7 @@ if err != nil {
 | `log.Fatal` | 定義はあるが、現行コードでは使われていない |
 
 - 引数は printf 形式（`log.Trace("begin[%#x][%v][%v][%#v] ...", pc, mne, mode, op)`）
+- 1命令ごとに呼ばれる場所のログや、引数を作るのが重いログ（`Recorder.String()` など）は `if log.IsEnabled(log.LevelTrace) { ... }` で囲む。ログを出さないときも引数の評価と書式化が走り、エミュレータが遅くなるため
 - レベル・レベル表示・タイムスタンプの有無は `log.SetLogLevel` などで切り替える。`cmd/*/main.go` 冒頭の定数で設定している
 
 ## 命名・コメント
@@ -83,7 +84,9 @@ func (c *ADC) Execute(op []byte) (cycle int, err error) {
 	mode := c.ocp.AddressingMode
 	cycle = c.ocp.Cycle
 
-	log.Trace("begin[%#x][%v][%v][%#v] ...", c.registers.PC, mne, mode, op)
+	if log.IsEnabled(log.LevelTrace) {
+		log.Trace("begin[%#x][%v][%v][%#v] ...", c.registers.PC, mne, mode, op)
+	}
 
 	c.recorder.Mnemonic = mne
 	c.recorder.Documented = c.ocp.Documented
@@ -92,7 +95,7 @@ func (c *ADC) Execute(op []byte) (cycle int, err error) {
 	defer func() {
 		if err != nil {
 			log.Warn("end[%v][%v][%#v] => %v", mne, mode, op, err)
-		} else {
+		} else if log.IsEnabled(log.LevelTrace) {
 			log.Trace("end[%v][%v][%#v] => completed", mne, mode, op)
 		}
 	}()

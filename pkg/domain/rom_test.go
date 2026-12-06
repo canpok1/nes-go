@@ -34,6 +34,18 @@ func TestParseINESHeader(t *testing.T) {
 			},
 		},
 		{
+			// flags7 が無い 7 バイトなら flags6 だけ読む
+			name:    "when rom is 7 bytes, read flags6 only",
+			openRom: func() ([]byte, error) { return []byte{'N', 'E', 'S', 0x1A, 0x01, 0x01, 0x11}, nil },
+			want: &INESHeader{
+				PRGROMSize: 0x01,
+				CHRROMSize: 0x01,
+				Mirroring:  MirroringVertical,
+				MapperNo:   0x01,
+			},
+			makeWantErr: func() error { return nil },
+		},
+		{
 			name:    "when rom is too short, return error",
 			openRom: func() ([]byte, error) { return []byte{0x00, 0x01, 0x02, 0x03, 0x04}, nil },
 			want:    nil,
@@ -242,8 +254,20 @@ func makeINESROM(prgSize, chrSize uint8, flags []byte, bodySize int) []byte {
 	return rom
 }
 
+// makeINESROMWithTrainer はトレーナー付きの iNES を作る。トレーナーは 0x03、PRG-ROM は 0x01、CHR-ROM は 0x02 で埋める
+func makeINESROMWithTrainer(prgSize, chrSize uint8) []byte {
+	body := makeINESROM(prgSize, chrSize, []byte{0x04}, int(prgSize)*0x4000+int(chrSize)*0x2000)
+	trainer := make([]byte, 0x200)
+	for i := range trainer {
+		trainer[i] = 0x03
+	}
+	rom := append([]byte{}, body[:0x10]...)
+	rom = append(rom, trainer...)
+	return append(rom, body[0x10:]...)
+}
+
 func TestParseROM(t *testing.T) {
-	// ヘッダは PRG / CHR のサイズとミラーリング・マッパー番号を読む（トレーナーなどは読まない）。
+	// ヘッダは PRG / CHR のサイズとミラーリング・マッパー番号・トレーナーの有無を読む。
 	// CHR-ROM のサイズが 0（CHR-RAM）なら空の CHR-ROM にする（CHR-RAM は Bus が用意する）
 	tests := []struct {
 		name       string
@@ -295,6 +319,14 @@ func TestParseROM(t *testing.T) {
 			wantCHRLen: 0x2000,
 		},
 		{
+			// トレーナー（512 バイト）は読み飛ばす
+			name:       "when flags6 has trainer bit, skip 512 bytes trainer",
+			rom:        makeINESROMWithTrainer(1, 1),
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1, HasTrainer: true},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0x2000,
+		},
+		{
 			name:       "when rom has extra bytes after CHR-ROM, ignore them",
 			rom:        makeINESROM(1, 1, nil, 0x4000+0x2000+0x10),
 			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1},
@@ -336,38 +368,29 @@ func TestParseROM(t *testing.T) {
 }
 
 func TestParseROMWithShortBody(t *testing.T) {
-	// 現状の振る舞い（実機と異なる）: ヘッダのサイズより本体が短くてもエラーを返さず、スライスの範囲外で panic する
-	// （壊れた ROM はエラーにするのが望ましい）
+	// ヘッダのサイズより本体が短い（壊れた）ROM はエラーにする
 	tests := []struct {
-		name      string
-		rom       []byte
-		wantPanic bool
+		name       string
+		rom        []byte
+		wantErrMsg string
 	}{
 		{
-			name:      "when PRG-ROM is shorter than header says, panic (known bug)",
-			rom:       makeINESROM(2, 1, nil, 0x4000),
-			wantPanic: true,
+			name:       "when PRG-ROM is shorter than header says, return error",
+			rom:        makeINESROM(2, 1, nil, 0x4000),
+			wantErrMsg: "failed to parse, rom is shorter than header says; size: 16400, want: 40976",
 		},
 		{
-			name:      "when CHR-ROM is shorter than header says, panic (known bug)",
-			rom:       makeINESROM(1, 1, nil, 0x4000+0x1000),
-			wantPanic: true,
+			name:       "when CHR-ROM is shorter than header says, return error",
+			rom:        makeINESROM(1, 1, nil, 0x4000+0x1000),
+			wantErrMsg: "failed to parse, rom is shorter than header says; size: 20496, want: 24592",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := func() (panicked bool) {
-				defer func() {
-					if r := recover(); r != nil {
-						panicked = true
-					}
-				}()
-				_, _ = parseROM(tt.rom)
-				return false
-			}()
-			if got != tt.wantPanic {
-				t.Errorf("wrong panic\ngot : %v\nwant: %v", got, tt.wantPanic)
+			_, err := parseROM(tt.rom)
+			if err == nil || err.Error() != tt.wantErrMsg {
+				t.Errorf("wrong error\ngot : %v\nwant: %v", err, tt.wantErrMsg)
 			}
 		})
 	}

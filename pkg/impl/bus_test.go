@@ -246,7 +246,7 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 		name       string
 		addr       domain.Address
 		wantErrMsg string // 空ならエラーなし。エラーなしのときは同じアドレスを読んで書いた値が返ることも確かめる
-		ignored    bool   // 書き込みが無視される（読むと元の値 0 が返る）
+		ignored    bool   // 書き込みが無視される（読むと書く前の値が返る）
 	}{
 		{
 			name:       "when write 0x4000 (APU), store data",
@@ -280,14 +280,15 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 			ignored: true,
 		},
 		{
-			name:       "when write 0x8000 (PRG-ROM), return error",
-			addr:       0x8000,
-			wantErrMsg: "cannot write PRG-ROM; addr: 0x8000",
+			// PRG-ROM への書き込みは何も起きない
+			name:    "when write 0x8000 (PRG-ROM), ignore it",
+			addr:    0x8000,
+			ignored: true,
 		},
 		{
-			name:       "when write 0xFFFF (PRG-ROM), return error",
-			addr:       0xFFFF,
-			wantErrMsg: "cannot write PRG-ROM; addr: 0xffff",
+			name:    "when write 0xFFFF (PRG-ROM), ignore it",
+			addr:    0xFFFF,
+			ignored: true,
 		},
 	}
 
@@ -295,6 +296,13 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b, _ := newTestBus(0x4000, nil, nil, nil, nil)
 			var data byte = 0xAB
+			var before byte
+			if tt.ignored {
+				var err error
+				if before, err = b.ReadByRecorder(tt.addr); err != nil {
+					t.Fatalf("failed to read before write\nerr: %v", err)
+				}
+			}
 
 			err := b.WriteByCPU(tt.addr, data)
 
@@ -322,7 +330,7 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 				t.Fatalf("failed to read\nerr: %v", err)
 			}
 			if tt.ignored {
-				data = 0x00
+				data = before
 			}
 			if got != data {
 				t.Errorf("wrong data\ngot : %#v\nwant: %#v", got, data)
@@ -786,24 +794,26 @@ func TestBusReadByPPU(t *testing.T) {
 
 func TestBusWriteByPPU(t *testing.T) {
 	tests := []struct {
-		name       string
-		mirroring  domain.Mirroring
-		chrRAM     bool // CHR-ROM のサイズが 0（CHR-RAM）
-		addr       domain.Address
-		readAddr   domain.Address // 書いた値が読めるはずのアドレス
-		data       byte           // 省略時は 0x2A
-		want       byte           // 省略時は data
-		wantErrMsg string
+		name      string
+		mirroring domain.Mirroring
+		chrRAM    bool // CHR-ROM のサイズが 0（CHR-RAM）
+		addr      domain.Address
+		readAddr  domain.Address // 書いた値が読めるはずのアドレス
+		data      byte           // 省略時は 0x2A
+		want      byte           // 省略時は data
 	}{
 		{
-			name:       "when write 0x0000 (CHR-ROM), return read only error",
-			addr:       0x0000,
-			wantErrMsg: "pattern table (CHR-ROM) is read only; addr: 0x0",
+			// CHR-ROM への書き込みは何も起きない（CHR-ROM[0x0010] は 0x10 のまま）
+			name:     "when write 0x0010 (CHR-ROM), ignore it",
+			addr:     0x0010,
+			readAddr: 0x0010,
+			want:     0x10,
 		},
 		{
-			name:       "when write 0x1000 (CHR-ROM), return read only error",
-			addr:       0x1000,
-			wantErrMsg: "pattern table (CHR-ROM) is read only; addr: 0x1000",
+			name:     "when write 0x1001 (CHR-ROM), ignore it",
+			addr:     0x1001,
+			readAddr: 0x1001,
+			want:     0x81, // パターンテーブル1 は最上位ビットが反転している
 		},
 		{
 			name:     "when write 0x1000 (CHR-RAM), store data",
@@ -881,12 +891,6 @@ func TestBusWriteByPPU(t *testing.T) {
 
 			err := b.WriteByPPU(tt.addr, data)
 
-			if tt.wantErrMsg != "" {
-				if err == nil || err.Error() != tt.wantErrMsg {
-					t.Errorf("wrong error\ngot : %v\nwant: %v", err, tt.wantErrMsg)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("failed to write\nerr: %v", err)
 			}

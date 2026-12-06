@@ -58,7 +58,7 @@ func TestCPUStatusRegisterUpdateN(t *testing.T) {
 リファクタやライブラリ更新で振る舞いが変わっていないことを確かめるため、実機と違う振る舞い（[roadmap.md](./roadmap.md#既知の課題) の既知の課題）も、いまの振る舞いのまま期待値にしているテストがある。
 
 - そのケースには、ケース名に `(known bug)` を付けるか、直前に `// 現状の振る舞い（実機と異なる）: ...` のコメントで実機ではどうなるかを書く
-- panic する振る舞いは `recover` で受けて「panic すること」を期待値にする（例: `pkg/impl/bus_test.go` の `didPanic`）
+- panic する振る舞いは `recover` で受けて「panic すること」を期待値にする
 - バグを直すときは、そのケースの期待値を実機の振る舞いに書き換え、修正前に落ちることを確かめてから直す
 
 ## モック（go.uber.org/mock）

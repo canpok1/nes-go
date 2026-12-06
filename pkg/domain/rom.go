@@ -15,6 +15,7 @@ type INESHeader struct {
 	CHRROMSize uint8     // 5: Size of CHR ROM in 8 KB units (Value 0 means the board uses CHR RAM)
 	Mirroring  Mirroring // 6: bit 0（bit 3 が 1 なら4画面）
 	MapperNo   uint8     // 6 の上位4ビット（下位）と 7 の上位4ビット（上位）
+	HasTrainer bool      // 6: bit 2（ヘッダと PRG-ROM の間に 512 バイトのトレーナーがある）
 }
 
 // Mirroring ... ネームテーブルのミラーリング
@@ -100,6 +101,7 @@ func parseINESHeader(rom []byte) (*INESHeader, error) {
 		CHRROMSize: chr,
 		Mirroring:  mirroring,
 		MapperNo:   (flags7 & 0xF0) | (flags6 >> 4),
+		HasTrainer: flags6&0x04 == 0x04,
 	}, nil
 }
 
@@ -111,9 +113,16 @@ func parseROM(rom []byte) (*ROM, error) {
 
 	log.Trace("rom header: %#v", h)
 
+	// トレーナーがあれば PRG-ROM はその後ろ（マッパー0 ではトレーナーの中身は使わない）
 	begin := 0x0010
-	prgromEnd := 0x0010 + int(h.PRGROMSize)*0x4000
+	if h.HasTrainer {
+		begin += 0x0200
+	}
+	prgromEnd := begin + int(h.PRGROMSize)*0x4000
 	chrromEnd := prgromEnd + int(h.CHRROMSize)*0x2000
+	if len(rom) < chrromEnd {
+		return nil, fmt.Errorf("failed to parse, rom is shorter than header says; size: %#v, want: %#v", len(rom), chrromEnd)
+	}
 
 	log.Trace("prg-rom byte index: %#v-%#v", begin, (prgromEnd - 1))
 	log.Trace("chr-rom byte index: %#v-%#v", prgromEnd, (chrromEnd - 1))

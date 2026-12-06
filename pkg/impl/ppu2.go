@@ -378,20 +378,23 @@ func (p *PPU2) Run(cycle int) (*domain.Screen, error) {
 		p.recorder.Scanline = p.scanline
 	}()
 
+	// post-render line に入ったフレームだけ1回返す。
+	// OAMDMA の停止などで cycle が大きいと、1回の呼び出しの中で
+	// post-render line を通り過ぎることがあるので、ループの中で見る
+	var screen *domain.Screen
 	for i := 0; i < cycle; i++ {
 		if err := p.run1Cycle(); err != nil {
 			return nil, fmt.Errorf(": %w", err)
 		}
 		p.nextDot()
-	}
 
-	// post-render line のときだけ1回返す
-	if p.scanline == domain.ResolutionHeight && !p.rendered {
-		log.Trace("PPU[%v,%v] return images", p.dot, p.scanline)
-		p.rendered = true
-		return &domain.Screen{
-			Images: p.images,
-		}, nil
+		if p.scanline == domain.ResolutionHeight && !p.rendered {
+			log.Trace("PPU[%v,%v] return images", p.dot, p.scanline)
+			p.rendered = true
+			screen = &domain.Screen{
+				Images: p.images,
+			}
+		}
 	}
-	return nil, nil
+	return screen, nil
 }
