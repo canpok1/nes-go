@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"io/fs"
+	"math"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/launcher"
 	"nes-go/pkg/log"
@@ -52,6 +53,27 @@ type App struct {
 	wheel            wheelAccumulator // ホイールの回転
 
 	files FileSource // ゲームループの外から届くファイル（ブラウザでファイルを選ぶ画面から選んだもの）。nil なら無い
+
+	// タッチ操作（touch.go）。一度でも画面を触るか、SetTouchMode で有効にすると、横長の画面にコントローラーを描く
+	touchMode    bool
+	touch        *touchController
+	touchMenu    *touchMenu
+	touchPad     *touchPad
+	touchIDs     []ebiten.TouchID
+	touchButtons buttonSet     // 画面のコントローラーで押しているボタン（押した見た目を描くため）
+	touchGate    touchGate     // 画面のコントローラーのボタンをゲームに渡すか
+	center       *ebiten.Image // タッチ操作のときに、ゲーム画面とメニューを描いてから拡大縮小して置く画面
+}
+
+// SetTouchMode ... タッチ操作の画面にする（ブラウザで指で操作する端末のとき、最初の操作より前にコントローラーを出すため）
+func (a *App) SetTouchMode(on bool) {
+	a.touchMode = on
+}
+
+// TouchPad ... keys（キーボードのパッド）に、画面のコントローラーで押しているボタンを足したパッド。launcher.Options の Pad に渡す
+func (a *App) TouchPad(keys domain.Pad) domain.Pad {
+	a.touchPad = &touchPad{keys: keys}
+	return a.touchPad
 }
 
 // FileSource ... ゲームループの外から届くファイル。App が毎フレーム受け取って Launcher に渡す
@@ -68,7 +90,13 @@ func (a *App) SetFileSource(s FileSource) {
 // NewApp ... scale はウィンドウの大きさ（NES の解像度の何倍か）。waitFrame は NewRenderer と同じ。
 // App は domain の interface の実装ではなく、cmd が Renderer() と Run() を呼ぶので、具象型のポインタを返す
 func NewApp(scale float64, title string, enableDebugPrint bool, waitFrame bool) *App {
-	return &App{renderer: newRenderer(scale, title, enableDebugPrint, waitFrame), title: title, scale: scale}
+	return &App{
+		renderer:  newRenderer(scale, title, enableDebugPrint, waitFrame),
+		title:     title,
+		scale:     scale,
+		touch:     newTouchController(),
+		touchMenu: newTouchMenu(),
+	}
 }
 
 // Renderer ... ゲームの画面の描き先。launcher.Options の Renderer に渡す
@@ -112,6 +140,7 @@ func (a *App) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) || (l.MenuVisible() && inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) {
 		l.Press(launcher.KeyBack)
 	}
+	a.updateTouch(l)
 	if l.MenuVisible() {
 		a.updateMenu(l)
 	} else {
@@ -123,6 +152,42 @@ func (a *App) Update() error {
 		return ebiten.Termination
 	}
 	return nil
+}
+
+// updateTouch ... 指の位置を画面のコントローラーとメニューの操作に直す
+func (a *App) updateTouch(l *launcher.Launcher) {
+	a.touchIDs = ebiten.AppendTouchIDs(a.touchIDs[:0])
+	if !a.touchMode {
+		if len(a.touchIDs) > 0 {
+			// このフレームの位置はタッチ操作の配置になる前のものなので、次のフレーム（Layout を配置に合わせたあと）から受け取る
+			a.touchMode = true
+		}
+		return
+	}
+	if a.touch.layout.portrait {
+		// 縦向きでは横にするよう案内を重ねているので、隠れたボタンを押せないようにする
+		a.touchIDs = a.touchIDs[:0]
+	}
+	points := make([]touchPoint, 0, len(a.touchIDs))
+	for _, id := range a.touchIDs {
+		x, y := ebiten.TouchPositionF(id)
+		points = append(points, touchPoint{id: int(id), x: x, y: y})
+	}
+	f := a.touch.update(points)
+	a.touchButtons = f.buttons
+
+	if f.menuPressed {
+		l.Press(launcher.KeyBack)
+	}
+	if l.MenuVisible() {
+		a.touchMenu.update(f, l)
+	} else {
+		a.touchMenu.reset(f.buttons)
+	}
+	pad := a.touchGate.pass(f.buttons, l.MenuVisible(), a.touch.active())
+	if a.touchPad != nil {
+		a.touchPad.set(pad)
+	}
 }
 
 func (a *App) updateMenu(l *launcher.Launcher) {
@@ -137,6 +202,11 @@ func (a *App) updateMenu(l *launcher.Launcher) {
 		l.Press(launcher.KeyPageDown)
 	case inpututil.IsKeyJustPressed(ebiten.KeyEnter), inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter):
 		l.Press(launcher.KeyEnter)
+	}
+
+	if a.touchMode {
+		// タッチ操作のときはメニューを縮めて中央に置いているので、マウスの位置は行と合わない。指（updateTouch）で操作する
+		return
 	}
 
 	// マウス：重ねた行にカーソルを合わせ、クリックで選ぶ。ホイールで上下に動かす
@@ -225,8 +295,23 @@ func droppedFiles(fsys fs.FS) (paths []string, files []launcher.File) {
 	return paths, files
 }
 
-// Draw ... ebiten.Game の実装。ゲームの画面を描き、メニューを開いていれば重ねて描く
+// Draw ... ebiten.Game の実装。ゲームの画面を描き、メニューを開いていれば重ねて描く。
+// タッチ操作のときは、それを中央に置いて左右にコントローラーを描く
 func (a *App) Draw(screen *ebiten.Image) {
+	if !a.touchMode {
+		a.drawApp(screen)
+		return
+	}
+	if a.center == nil {
+		a.center = ebiten.NewImage(appWidth, appHeight)
+	}
+	a.center.Clear()
+	a.drawApp(a.center)
+	a.drawTouch(screen)
+}
+
+// drawApp ... appWidth×appHeight の画面に、ゲームの画面とメニューを描く
+func (a *App) drawApp(screen *ebiten.Image) {
 	op := &ebiten.DrawImageOptions{}
 	op.GeoM.Scale(appScale, appScale)
 	fps := a.renderer.drawFrame(screen, op)
@@ -260,7 +345,10 @@ const menuRows = (appHeight-menuItemTop-menuMargin)/lineHeight - menuFooter
 const menuTextWidth = appWidth - menuMargin*3
 
 // menuHelp ... メニューの下に出す操作の説明
-func menuHelp(running bool) string {
+func menuHelp(running, touch bool) string {
+	if touch {
+		return "十字キー: 選ぶ  A/タップ: 決める  B: 戻る"
+	}
 	if running {
 		return "↑↓: 選ぶ  Enter/クリック: 決める  Esc: 戻る・ゲームに戻る"
 	}
@@ -292,7 +380,7 @@ func (a *App) drawMenu(screen *ebiten.Image, l *launcher.Launcher) {
 	if v.Message != "" {
 		a.drawText(screen, truncateRight("! "+printable(v.Message), menuTextWidth, a.face), menuMargin, float64(footerY), menuWarning)
 	}
-	a.drawText(screen, menuHelp(l.Running()), menuMargin, float64(footerY+lineHeight), color.White)
+	a.drawText(screen, menuHelp(l.Running(), a.touchMode), menuMargin, float64(footerY+lineHeight), color.White)
 }
 
 // drawText ... 1行ぶんの文字を、左上が (x, y) の行の高さの中で上下中央に描く
@@ -304,7 +392,15 @@ func (a *App) drawText(screen *ebiten.Image, s string, x, y float64, c color.Col
 	text.Draw(screen, s, a.face, op)
 }
 
-// Layout ... ebiten.Game の実装。論理的な画面の大きさは NES の解像度の appScale 倍で固定し、ウィンドウに合わせて拡大する
+// Layout ... ebiten.Game の実装。論理的な画面の大きさは NES の解像度の appScale 倍で固定し、ウィンドウに合わせて拡大する。
+// タッチ操作のときは、高さを appHeight にしたまま幅を画面の縦横比に合わせ、左右にコントローラーを置く場所を空ける
 func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
-	return appWidth, appHeight
+	if !a.touchMode || outsideWidth <= 0 || outsideHeight <= 0 {
+		return appWidth, appHeight
+	}
+	w := int(math.Round(float64(appHeight) * float64(outsideWidth) / float64(outsideHeight)))
+	if float64(w) != a.touch.layout.width {
+		a.touch.layout = newTouchLayout(float64(w), appHeight)
+	}
+	return w, appHeight
 }

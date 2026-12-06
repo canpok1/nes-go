@@ -7,21 +7,47 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #ccc; font-family: sans-serif; }
   #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  /* 指で操作するとき、画面の拡大・スクロール・長押しのメニュー・文字の選択が起きないようにする */
+  html, body { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #pick { position: absolute; inset: 0; display: none; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.8); }
+  #pick button { font-size: 1.1em; padding: 10px 24px; }
 </style>
 </head>
 <body>
 <div id="status">読み込み中…</div>
 <input id="file" type="file" hidden>
+<!-- ブラウザがファイルを選ぶ画面をすぐ出せなかったとき（指やキーで操作した直後でないとき）に出すボタン -->
+<div id="pick">
+  <button id="pick-ok">ファイルを選ぶ</button>
+  <button id="pick-cancel">やめる</button>
+</div>
 <script src="wasm_exec.js"></script>
 <script>
   // ROM や入力スクリプトを選ぶ画面を出す。Go（frontend.FilePicker）とページ（index.html のボタン）から呼ぶ。
   // 選ばれたファイルは中身を読んで Go の nesgoReceiveFile に渡す。ファイルはどこにも送らない
   const input = document.getElementById("file");
+  const pick = document.getElementById("pick");
+  // スマートフォンのブラウザは .nes のような知らない拡張子を accept に書くと、どのファイルも選べなくなることがあるので、
+  // 指で操作する端末では絞らない（違うファイルを選んだときは Go がメッセージを出す）
+  const touchDevice = window.matchMedia("(pointer: coarse)").matches;
   window.nesgoPickFile = (ext) => {
-    input.accept = ext;
+    input.accept = touchDevice ? "" : ext;
     input.value = "";
+    // ブラウザは、指を離したりキーを押したりした直後でないとファイルを選ぶ画面を出さない。
+    // 間に合わないときは、ボタンを出してもう一度押してもらう
+    if (navigator.userActivation && !navigator.userActivation.isActive) {
+      pick.style.display = "flex";
+      return;
+    }
     input.click();
   };
+  document.getElementById("pick-ok").addEventListener("click", () => {
+    pick.style.display = "none";
+    input.click();
+  });
+  document.getElementById("pick-cancel").addEventListener("click", () => {
+    pick.style.display = "none";
+  });
   // WebAssembly を読み込んでいるあいだに選ばれたときは、Go が nesgoReceiveFile を登録するまで待って渡す
   const deliver = (name, data) => {
     if (!window.nesgoReceiveFile) {
