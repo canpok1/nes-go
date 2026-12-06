@@ -1,0 +1,114 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # 基本セット（canpok1/vox-actor と同じ）
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - misspell
+    # レイヤー間の依存ルール（docs/development/architecture.md）
+    - depguard
+    # 使ってはいけない関数（docs/development/coding-rules.md）
+    - forbidigo
+
+  settings:
+    depguard:
+      rules:
+        # ebiten を import してよいのは描画・入力・エントリポイントだけ
+        ebiten:
+          files:
+            - "$all"
+            - "!**/pkg/impl/renderer.go"
+            - "!**/pkg/impl/pad.go"
+            - "!**/cmd/**"
+          deny:
+            - pkg: github.com/hajimehoshi/ebiten
+              desc: ebiten を使ってよいのは pkg/impl/renderer.go・pkg/impl/pad.go・cmd だけ（docs/development/architecture.md）
+        # cmd はどこからも import しない
+        no-cmd:
+          files:
+            - "$all"
+          deny:
+            - pkg: nes-go/cmd
+              desc: cmd はエントリポイントなので import しない
+        # domain は impl に依存しない
+        domain:
+          files:
+            - "**/pkg/domain/**"
+          deny:
+            - pkg: nes-go/pkg/impl
+              desc: pkg/domain は pkg/impl 配下に依存しない（docs/development/architecture.md）
+            - pkg: nes-go/pkg/mock_domain
+              desc: モックはテストからだけ使う
+        # component は domain と log にだけ依存する
+        component:
+          files:
+            - "**/pkg/impl/component/**"
+          deny:
+            - pkg: nes-go/pkg/impl$
+              desc: pkg/impl/component は pkg/impl に依存しない（docs/development/architecture.md）
+            - pkg: nes-go/pkg/impl/instruction
+              desc: pkg/impl/component は pkg/impl/instruction に依存しない（docs/development/architecture.md）
+        # instruction は impl 本体に依存しない
+        instruction:
+          files:
+            - "**/pkg/impl/instruction/**"
+          deny:
+            - pkg: nes-go/pkg/impl$
+              desc: pkg/impl/instruction は pkg/impl に依存しない（docs/development/architecture.md）
+        # log は末端。プロジェクト内のどのパッケージにも依存しない
+        log:
+          files:
+            - "**/pkg/log/**"
+          deny:
+            - pkg: nes-go/
+              desc: pkg/log はプロジェクト内のパッケージに依存しない
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Errorf$
+          msg: エラーは xerrors.Errorf で作る（docs/development/coding-rules.md）
+        - pattern: ^errors\.New$
+          pkg: ^errors$
+          msg: エラーは xerrors.New / xerrors.Errorf で作る（docs/development/coding-rules.md）
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: 出力は nes-go/pkg/log を使う（docs/development/coding-rules.md）
+        - pattern: ^log\..*$
+          pkg: ^log$
+          msg: ログは標準の log ではなく nes-go/pkg/log を使う（docs/development/coding-rules.md）
+
+  exclusions:
+    generated: lax
+    rules:
+      # pkg/log は標準の log をラップする実装なので使ってよい
+      - path: pkg/log/
+        linters:
+          - forbidigo
+      - path: _test\.go
+        linters:
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      # CI の `gofmt -l .` とそろえるため、-s（簡略化）はかけない
+      simplify: false
+
+issues:
+  # 導入時点（PR #3 のマージ後）の master に既にある違反は報告しない。
+  # それ以降に追加・変更した行の違反だけを報告する。既存の違反を直したらこの行を消す
+  # （既存の違反の一覧は docs/development/roadmap.md）
+  new-from-rev: ff3c22ffad2b097b66835a82d4a308753a2d671d
+  max-issues-per-linter: 0
+  max-same-issues: 0

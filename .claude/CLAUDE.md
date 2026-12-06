@@ -15,7 +15,7 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 
 | 内容 | ドキュメント |
 |---|---|
-| よく使うコマンド・CI・ブランチとコミット | [docs/development/contributing.md](../docs/development/contributing.md) |
+| よく使うコマンド・開発ルールを強制するツール・CI・ブランチとコミット | [docs/development/contributing.md](../docs/development/contributing.md) |
 | パッケージ構成・依存方向・実行フロー | [docs/development/architecture.md](../docs/development/architecture.md) |
 | コーディング規約（エラー・ログ・命名・CPU 命令の追加） | [docs/development/coding-rules.md](../docs/development/coding-rules.md) |
 | テストの書き方（テーブル駆動・gomock・nestest 照合） | [docs/development/testing.md](../docs/development/testing.md) |
@@ -26,7 +26,8 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 
 - 市販ゲームの ROM（スーパーマリオなど）はリポジトリに入れない。テストやドキュメントにも中身を貼らない
 - nestest 照合テスト（`test/it/cpu_test.go`）が通らなくなる変更はしない。`domain.Recorder` の出力形式はこのテストの前提なので変えない
-- `.go` を変更したら、コミット前に `gofmt -l .` と `go vet ./...` とテストを通す（[contributing.md](../docs/development/contributing.md)）
+- `.go` を変更したら、コミット前に `make check` と `make test` を通す（[contributing.md](../docs/development/contributing.md)）。レイヤー間の依存ルールや使ってはいけない関数は golangci-lint で検査している
+- master に直接コミットしない（フックで止まる）。作業ブランチを切って PR を出す
 
 ## GitHub の Issue と PR
 

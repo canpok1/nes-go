@@ -4,13 +4,14 @@
 
 ## フォーマット・静的解析
 
-- `gofmt` に従う（CI で `gofmt -l .` が空であることを確認している）
+- `gofmt` に従う（CI で `make check-fmt` を実行。`-s` の簡略化はかけない）
 - `go vet ./...` を通す（CI で実行）
-- golangci-lint などのリンタは導入していない
+- golangci-lint を通す（CI で `make lint`。設定は `.golangci.yml`）。有効な linter と既存の違反の扱いは [contributing.md](./contributing.md#開発ルールを強制するツール)
+- Claude Code で `.go` を編集すると、フックで自動的に gofmt がかかる
 
 ## エラー処理
 
-エラーは `golang.org/x/xerrors` で作り、呼び出し元へ返すたびに包む（`xerrors.Errorf` が247箇所、`fmt.Errorf` は0箇所）。
+エラーは `golang.org/x/xerrors` で作り（`fmt.Errorf` と標準の `errors.New` は golangci-lint の forbidigo で禁止）、呼び出し元へ返すたびに包む（`xerrors.Errorf` が247箇所、`fmt.Errorf` は0箇所）。
 
 ```go
 // 新しいエラー：何に失敗したか + 理由 + 関係する値
@@ -31,7 +32,7 @@ if err != nil {
 
 ## ログ
 
-`pkg/log` を使う。標準の `log` や `fmt.Println` を直接使わない。
+`pkg/log` を使う。標準の `log` や `fmt.Println` を直接使わない（forbidigo で禁止。`pkg/log` の中だけは例外）。
 
 | 関数 | 使いどころ（現行コードでの使われ方） |
 |---|---|

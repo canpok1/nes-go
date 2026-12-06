@@ -12,32 +12,62 @@
 
 ## よく使うコマンド
 
+開発ルールのチェックは `Makefile` にまとめてあり、CI も同じターゲットを使う。golangci-lint と mockgen は `go run パッケージ@バージョン` で動かすので、事前のインストールは要らない（初回だけビルドに時間がかかる）。
+
 ```bash
 # 実行（引数に ROM のパス）
 go run ./cmd/nes-go <ROMファイルのパス>
 
-# nestest を $C000 から実行して実行ログを出す
+# nestest を $C000 から実行して実行ログを出す（リポジトリのルートで実行する）
 go run ./cmd/cpu-test
 
-# フォーマット確認（出力があれば NG）
-gofmt -l .
-# フォーマット修正
-gofmt -w .
+# テスト以外のチェックをまとめて実行（check-fmt・vet・lint・check-mock・check-tidy）
+make check
 
-# 静的解析
-go vet ./...
+# チェックとテストをすべて
+make
 
-# テスト
-go test ./...              # macOS
-xvfb-run -a go test ./...  # Linux（画面の代わりに Xvfb を使う）
+# 個別に
+make fmt         # gofmt -w .
+make check-fmt   # gofmt されていないファイルがあれば失敗
+make vet         # go vet ./...
+make lint        # golangci-lint（設定は .golangci.yml）
+make mock        # pkg/domain の interface からモックを作り直す
+make check-mock  # モックを作り直して差分が出たら失敗
+make check-tidy  # go mod tidy で差分が出たら失敗
+make test        # go test ./...（Linux では xvfb-run -a を付ける）
 
 # 特定のテストだけ
-xvfb-run -a go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
+go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN              # macOS
+xvfb-run -a go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN  # Linux
 ```
+
+- `check-mock` と `check-tidy` は、作り直したモックや整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
+- golangci-lint v2.15.0 は Go 1.26 以上を要する。手元の Go が古くても、Go のツールチェーン自動切り替えで新しい Go が取得される
+- Linux で `make lint` と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（ebiten v1 の cgo を型検査・ビルドするため）
 
 Linux でテストに `xvfb-run` が要るのは、ebiten v1 がパッケージの初期化時にウィンドウシステムを要求し、`pkg/impl` を import するテスト（`test/it`）が起動できないため。
 
 README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` は存在しない。
+
+## 開発ルールを強制するツール
+
+| ツール | 何を守らせるか | 設定 |
+|---|---|---|
+| golangci-lint の depguard | レイヤー間の依存ルール（[architecture.md](./architecture.md#依存方向)） | `.golangci.yml` |
+| golangci-lint の forbidigo | `fmt.Errorf`・標準の `errors.New`・`fmt.Print*`・標準の `log` を使わない（[coding-rules.md](./coding-rules.md)） | `.golangci.yml` |
+| golangci-lint の基本セット | errcheck・govet・ineffassign・staticcheck・unused・misspell、gofmt | `.golangci.yml` |
+| `make check-mock` | interface を変えたらモックを作り直す（[testing.md](./testing.md#モックの作り直し)） | `Makefile` |
+| `make check-tidy` | `go.mod` / `go.sum` を整理しておく | `Makefile` |
+| Claude Code のフック | Claude が編集した `.go` に gofmt をかける。master 上での `git commit` を止める | `.claude/settings.json`・`.claude/hooks/` |
+
+導入前からある違反は、いったん報告しないようにしている（直すのは別の PR）。
+
+- golangci-lint：`.golangci.yml` の `new-from-rev` で、導入時点の master（PR #3 のマージコミット）より後に追加・変更した行だけを報告する。既存の行を書き換えると、その行の既存の違反も報告される
+- `check-mock`・`check-tidy`：CI では失敗しても警告（`::warning::`）に留めている
+- 既存の違反の一覧は [roadmap.md](./roadmap.md#ツールで見つかっている既存の違反)。直したら `new-from-rev` と CI の警告扱いを外す
+
+Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っている）。
 
 ## CI
 
@@ -45,11 +75,12 @@ README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` �
 
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
-| `test.yml` | ubuntu-latest | `gofmt -l .` が空であること → `go vet ./...` → `xvfb-run -a go test ./...` |
+| `test.yml` | ubuntu-latest | `make check-fmt` → `go vet ./...` → `make lint` → `make check-mock`（いまは警告のみ）→ `make check-tidy`（いまは警告のみ）→ `make test` |
 | `release.yml` | macos-latest | GoReleaser。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
 
+- `test.yml` は `new-from-rev` のために `fetch-depth: 0` で全履歴を取得している
 - macOS 向けは amd64 のみ（`.goreleaser.yaml`）。ebiten v1.10.2 は darwin/arm64 でビルドできないため。Apple Silicon では Rosetta 2 で動かす
-- PR を出す前に、手元で `test.yml` と同じ3つ（gofmt・vet・test）を通しておく
+- PR を出す前に、手元で `make check` と `make test` を通しておく
 
 ## リリース
 
