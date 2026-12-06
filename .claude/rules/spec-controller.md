@@ -2,6 +2,7 @@
 paths:
   - "pkg/frontend/pad*.go"
   - "pkg/domain/pad*.go"
+  - "pkg/headless/script*.go"
 ---
 
 # コントローラを触るときに読む仕様

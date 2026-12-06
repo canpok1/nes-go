@@ -20,6 +20,9 @@
 # 実行（引数に ROM のパス）
 go run ./cmd/nes-go <ROMファイルのパス>
 
+# 画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して PNG を保存する（後述）
+go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
+
 # nestest を $C000 から実行して実行ログを出す（リポジトリのルートで実行する）
 go run ./cmd/cpu-test
 
@@ -47,6 +50,34 @@ go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
 - `check-mock` と `check-tidy` は、作り直したモックや整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
 - golangci-lint v2.15.0 は Go 1.26 以上を要する。手元の Go が古くても、Go のツールチェーン自動切り替えで新しい Go が取得される
 - Linux で `make check`（vet・lint）と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（`pkg/frontend` と `cmd` の ebiten の cgo を型検査・ビルドするため）。画面（Xvfb）は要らない
+
+## 実 ROM での動作確認（ヘッドレス）
+
+`cmd/nes-headless` は ebiten を使わずに ROM を動かす。ウィンドウも Xvfb も要らず、cgo なし（`CGO_ENABLED=0`）でビルドできる。
+
+```bash
+go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
+```
+
+| フラグ | 内容 |
+|---|---|
+| `-frames N` | N フレーム動かして終わる。省略すると入力スクリプトの長さ + 1（スクリプトは 2 フレーム目から効くため） |
+| `-input <パス>` | 入力スクリプト。フレームごとに押すボタンを書く |
+| `-shots 60,120` | 指定したフレームの画面を PNG で保存する |
+| `-shot-every N` | N フレームごとに PNG を保存する |
+| `-out <ディレクトリ>` | PNG の保存先（既定はカレントディレクトリ） |
+| `-watch 0x0770,0x075F` | PNG を保存するときに、CPU のアドレスの値をログに出す（ゲームの状態の確認用） |
+
+入力スクリプトは1行に「フレーム数 ボタン...」を書く（`pkg/headless/script.go`）。ボタンは `A` `B` `SELECT` `START` `UP` `DOWN` `LEFT` `RIGHT`、何も押さない行は `-`。`#` 以降はコメント。
+
+```
+120 -          # 120 フレーム何もしない
+2   START      # 2 フレーム START を押す
+60  RIGHT B    # 60 フレーム右と B を押す
+```
+
+- フレームは PPU がスキャンライン 240 に達した回数で数える（`-shots` などの番号は 1 始まり）。パッドの状態は各フレームを描いた直後に、次のフレームのぶんを読む（[architecture.md](./architecture.md#実行フロー)）。そのため 1 フレーム目は何も押しておらず、スクリプトの1行目は 2 フレーム目から効く
+- 市販ゲームの ROM はリポジトリに入れない。手元の ROM のパスを渡す
 
 ## 開発ルールを強制するツール
 

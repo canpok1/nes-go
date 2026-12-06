@@ -46,6 +46,15 @@ linters:
           deny:
             - pkg: nes-go/pkg/impl
               desc: pkg/frontend は pkg/impl 配下に依存しない（docs/development/architecture.md）
+        # pkg/headless は画面を出さない domain の interface の実装。エミュレータ本体の実装には依存しない
+        headless:
+          files:
+            - "**/pkg/headless/**"
+          deny:
+            - pkg: nes-go/pkg/impl
+              desc: pkg/headless は pkg/impl 配下に依存しない（docs/development/architecture.md）
+            - pkg: nes-go/pkg/frontend
+              desc: pkg/headless は ebiten を使う pkg/frontend に依存しない（docs/development/architecture.md）
         # 置き換え済みの古いライブラリを使わない
         deprecated-libs:
           files:

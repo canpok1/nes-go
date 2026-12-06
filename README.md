@@ -47,6 +47,9 @@ git push origin v0.1.0
 # 実行
 go run ./cmd/nes-go <ROMファイルのパス>
 
+# 画面を出さずに動かし、入力スクリプトどおりに押して PNG を保存する（docs/development/contributing.md の「実 ROM での動作確認」）
+go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
+
 # テスト（Linux では GL/X11 の開発ライブラリが必要。CI と同じ手順は .github/workflows/test.yml）
 go test ./...
 # エミュレータ本体だけなら、GL/X11 が無くても cgo なしでテストできる
