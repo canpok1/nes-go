@@ -21,6 +21,7 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 | テストの書き方（テーブル駆動・gomock・nestest 照合） | [docs/development/testing.md](../docs/development/testing.md) |
 | 自己レビューと PR を出すときのルール | [docs/development/review.md](../docs/development/review.md) |
 | レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・NES の仕様） | [REVIEW.md](../REVIEW.md) |
+| 状態のファイル（ステートセーブ）の形式 | [docs/development/state-format.md](../docs/development/state-format.md) |
 | 現在の方針・既知の課題 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
 | テスト用 ROM | [docs/ROMS.md](../docs/ROMS.md) |
 | NES の仕様の要約（CPU・PPU・APU・メモリマップ・iNES/マッパー0・コントローラ） | [docs/spec/README.md](../docs/spec/README.md) |

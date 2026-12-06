@@ -8,9 +8,9 @@
 cmd/nes-go/           本体。ebiten のウィンドウで、メニューから選んだ ROM（引数があればその ROM）を動かす。
                       GOOS=js でビルドするとブラウザ版になる（platform_js.go・platform_other.go で設定の置き場所と ROM の開き方を分ける）
 cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
-cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で、画面と音を MP4 で保存する
+cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で、画面と音を MP4 で、状態を JSON で保存する。保存した状態から始めることもできる
 pkg/domain/           NES 全体のループ（NES 構造体）、interface 定義、iNES ヘッダの解析、VRAM、
-                      定数表（オペコード表・パレット）、実行ログ（Recorder）
+                      定数表（オペコード表・パレット）、実行ログ（Recorder）、状態のファイルの保存・読み込み（state.go。形式は state-format.md）
 pkg/impl/             domain の interface の実装
   bus.go              CPU / PPU から見たメモリマップ
   cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
@@ -101,7 +101,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
 3. `Run1Cycle` は `Launcher` の goroutine で回り、メインの goroutine は `App.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `App.Draw` がそれを画面に描き、メニューを開いていれば重ねて描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る（`-video` のときは `VideoWriter` が ffmpeg のエンコードを待つぶん遅くなる）
 4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）。OAMDMA で CPU が止まるサイクル（513 / 514。get / put の区別に `APU.CPUCycles` を使う）と DMC の DMA のサイクル（APU が `Bus.AddStallCycles` で伝える）は、Bus が数えて `Bus.TakeStallCycles` で CPU の命令のサイクル数に足す
-5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
+5. PPU が scanline 240 に達すると `Screen` を返し、描画する（`Renderer.Render`）。`Run1Cycle` は Render を呼んだところで返し（`NES.AtFrameEnd` が true）、次の `Run1Cycle` はパッドの状態を読む（1フレームに1回）ところから始める。このフレームの区切りで状態を保存・読み込みする（`NES.SaveState`・`LoadState`、[state-format.md](./state-format.md)）と、次のフレームの入力から効く。Render の中（メニューで一時停止しているあいだ）で保存・読み込みしてもよい
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
 7. APU も `Run1Cycle` で前の命令のサイクル数だけ進む（`APU.Run`）。`$4000`〜`$4013`・`$4015`・`$4017` の書き込みと `$4015` の読み出しは Bus が APU へ渡す。フレーム割り込みは APU → `Bus.SendIRQ` → `CPU.ReceiveIRQ` で伝わり、CPU は IRQ 線が立っていて I = 0 なら命令の終わりで割り込む（レベルで受ける）
 8. `NES.AudioSink` があれば、APU は CPU サイクルごとのミキサーの出力をそのサンプルレートに間引き、512 サンプルずつ `AudioSink.Write` に渡す（端数は `APU.FlushAudio` で渡す）。`pkg/headless` の `WAVSink` は溜めて WAV に書き出す（`cmd/nes-headless -wav`）。`VideoWriter` も音を溜め、フレームごとに ffmpeg へ流した映像と最後にまとめて MP4 にする（`cmd/nes-headless -video`）。`AudioSink` が無ければサンプルを作らない

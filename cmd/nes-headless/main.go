@@ -1,4 +1,5 @@
-// nes-headless は画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して、指定したフレームの画面を PNG で、音を WAV で、画面と音を MP4 で保存する。
+// nes-headless は画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して、指定したフレームの画面を PNG で、音を WAV で、画面と音を MP4 で、状態を JSON で保存する。
+// 保存した状態から始めることもできる。
 // 実 ROM での動作確認（CI や Xvfb の無い環境を含む）に使う
 package main
 
@@ -39,6 +40,9 @@ func run() error {
 	wav := flag.String("wav", "", "音を WAV（48 kHz・16 ビット・モノラル）で保存するパス（省略すると音のサンプルを作らない）")
 	video := flag.String("video", "", "画面と音を MP4（H.264・AAC）で保存するパス。ffmpeg が要る")
 	videoScale := flag.Int("video-scale", 3, "-video の画面を何倍に拡大するか")
+	loadState := flag.String("load-state", "", "電源を入れる代わりに、この状態のファイル（JSON）から始める。入力スクリプトは読み込んだ直後のフレームから効く")
+	saveState := flag.String("save-state", "", "状態のファイル（JSON）の保存先。-save-frame のフレームを描き終えたところで保存する")
+	saveFrame := flag.Int("save-frame", 0, "-save-state で保存するフレーム番号（0 なら最後のフレーム）")
 	flag.Parse()
 
 	if *cpuprofile != "" {
@@ -73,12 +77,18 @@ func run() error {
 			return fmt.Errorf("failed to parse input script; path: %v: %w", *input, err)
 		}
 		if *frames == 0 {
-			// スクリプトは2フレーム目から効くので、最後の入力が画面に出るまで1フレーム多く動かす
+			// 最後の入力が画面に出るまで1フレーム多く動かす（電源を入れたときは、スクリプトは2フレーム目から効く）
 			*frames = script.TotalFrames() + 1
 		}
 	}
 	if *frames <= 0 {
 		return fmt.Errorf("failed to run, frames is not specified; frames: %v", *frames)
+	}
+	if *saveFrame == 0 {
+		*saveFrame = *frames
+	}
+	if *saveState != "" && (*saveFrame < 1 || *saveFrame > *frames) {
+		return fmt.Errorf("failed to run, save-frame is out of range; save-frame: %v, frames: %v", *saveFrame, *frames)
 	}
 
 	shotSet, err := parseIntSet(*shots, 10)
@@ -161,11 +171,27 @@ func run() error {
 	if err := nes.Setup(romPath); err != nil {
 		return fmt.Errorf("failed to setup: %w", err)
 	}
+	if *loadState != "" {
+		data, err := os.ReadFile(*loadState)
+		if err != nil {
+			return fmt.Errorf("failed to read state: %w", err)
+		}
+		if err := nes.LoadState(data); err != nil {
+			return fmt.Errorf("failed to load state; path: %v: %w", *loadState, err)
+		}
+		log.Info("state loaded: %v", *loadState)
+	}
 
 	start := time.Now()
 	for renderer.Frame() < *frames {
 		if err := nes.Run1Cycle(); err != nil {
 			return fmt.Errorf("failed to run; frame: %v, last instruction: %v: %w", renderer.Frame(), nes.Recorder.String(), err)
+		}
+		if *saveState != "" && nes.AtFrameEnd() && renderer.Frame() == *saveFrame {
+			if err := saveStateFile(&nes, *saveState); err != nil {
+				return err
+			}
+			log.Info("frame %v: state saved: %v", *saveFrame, *saveState)
 		}
 	}
 	elapsed := time.Since(start)
@@ -185,6 +211,18 @@ func run() error {
 			return fmt.Errorf("failed to save video: %w", err)
 		}
 		log.Info("video: %v (%v frames)", *video, videoWriter.Frames())
+	}
+	return nil
+}
+
+// saveStateFile ... いまの状態を path に保存する
+func saveStateFile(nes *domain.NES, path string) error {
+	data, err := nes.SaveState()
+	if err != nil {
+		return fmt.Errorf("failed to save state: %w", err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("failed to write state; path: %v: %w", path, err)
 	}
 	return nil
 }

@@ -89,7 +89,7 @@ go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
 
 | フラグ | 内容 |
 |---|---|
-| `-frames N` | N フレーム動かして終わる。省略すると入力スクリプトの長さ + 1（スクリプトは 2 フレーム目から効くため） |
+| `-frames N` | N フレーム動かして終わる。省略すると入力スクリプトの長さ + 1（電源を入れたときは、スクリプトは 2 フレーム目から効くため） |
 | `-input <パス>` | 入力スクリプト。フレームごとに押すボタンを書く |
 | `-shots 60,120` | 指定したフレームの画面を PNG で保存する |
 | `-shot-every N` | N フレームごとに PNG を保存する |
@@ -99,6 +99,9 @@ go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
 | `-wav <パス>` | 音を WAV（48 kHz・16 ビット・モノラル）で保存する。省略すると音のサンプルを作らない |
 | `-video <パス>` | 画面と音を MP4（H.264・AAC、約 60.1fps）で保存する。[ffmpeg](https://ffmpeg.org/) が要る（下記） |
 | `-video-scale N` | `-video` の画面を N 倍に拡大する（既定 3 = 768x720。ドットがぼやけないよう最近傍で拡大する） |
+| `-save-state <パス>` | 状態のファイル（JSON、[state-format.md](./state-format.md)）を保存する。`-save-frame` のフレームを描き終えたところで保存する |
+| `-save-frame N` | `-save-state` で保存するフレーム番号（省略すると最後のフレーム） |
+| `-load-state <パス>` | 電源を入れる代わりに、保存した状態から始める。入力スクリプトは読み込んだ直後のフレームから効き、フレーム番号は 1 から数え直す |
 
 入力スクリプトは1行に「フレーム数 ボタン...」を書く（`pkg/headless/script.go`）。ボタンは `A` `B` `SELECT` `START` `UP` `DOWN` `LEFT` `RIGHT`、何も押さない行は `-`。`#` 以降はコメント。
 
@@ -110,6 +113,20 @@ go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
 
 - フレームは PPU がスキャンライン 240 に達した回数で数える（`-shots` などの番号は 1 始まり）。パッドの状態は各フレームを描いた直後に、次のフレームのぶんを読む（[architecture.md](./architecture.md#実行フロー)）。そのため 1 フレーム目は何も押しておらず、スクリプトの1行目は 2 フレーム目から効く
 - 市販ゲームの ROM はリポジトリに入れない。手元の ROM のパスを渡す
+
+### 途中の状態から始める（`-save-state`・`-load-state`）
+
+ステージの始まりなどで状態を保存しておけば、そこから入力スクリプトを何度でも同じように試せる。同じ状態から同じ入力を与えれば、毎回同じフレームになる。
+
+```bash
+# 電源を入れてから 600 フレーム目を描き終えたところの状態を保存する
+go run ./cmd/nes-headless -input <そこまでの入力スクリプト> -frames 600 -save-state /tmp/start.json <ROMファイルのパス>
+# 保存した状態から、別の入力スクリプトを再生する
+go run ./cmd/nes-headless -load-state /tmp/start.json -input <続きの入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
+```
+
+- 状態のファイルは ROM ごと。別の ROM の状態は読み込みを断る
+- 形式は [state-format.md](./state-format.md)。JSON なので、レジスタや RAM の値を目で確かめられる
 
 ### 動画で保存する（`-video`）
 
