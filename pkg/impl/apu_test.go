@@ -1,6 +1,7 @@
 package impl
 
 import (
+	"errors"
 	"math"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/mock_domain"
@@ -716,6 +717,183 @@ func TestAPUAudioSink(t *testing.T) {
 			}
 			if sink.writes != tt.wantWrites {
 				t.Errorf("wrong number of writes\ngot : %v\nwant: %v", sink.writes, tt.wantWrites)
+			}
+		})
+	}
+}
+
+func TestAPUDMC(t *testing.T) {
+	tests := []struct {
+		name string
+		// operate は APU を操作し、そのあいだの Bus の呼び出しを mBus に期待させる
+		operate    func(a domain.APU, mBus *mock_domain.MockBus)
+		wantStatus byte // 最後に読む $4015
+	}{
+		{
+			// $4015 で始めるとすぐサンプルバッファを埋める。開始直後の読み出し（ロード DMA）は CPU を 3 サイクル止める
+			name: "when DMC is enabled, read first byte from bus and stall CPU 3 cycles",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				mBus.EXPECT().ReadByCPU(domain.Address(0xC040)).Return(byte(0x55), nil).Times(1)
+				mBus.EXPECT().AddStallCycles(3).Times(1)
+				a.WriteRegister(0x4012, 0x01) // $C040
+				a.WriteRegister(0x4013, 0x01) // 17 バイト
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)
+			},
+			wantStatus: 0x10,
+		},
+		{
+			// 再生中の読み出し（リロード DMA）は CPU を 4 サイクル止める。レート $F（54 サイクル）で 8 刻みすると 2 バイト目を読む
+			name: "when DMC reads next byte while playing, stall CPU 4 cycles",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				gomock.InOrder(
+					mBus.EXPECT().ReadByCPU(domain.Address(0xC000)).Return(byte(0x00), nil),
+					mBus.EXPECT().AddStallCycles(3),
+					mBus.EXPECT().ReadByCPU(domain.Address(0xC001)).Return(byte(0x00), nil),
+					mBus.EXPECT().AddStallCycles(4),
+				)
+				a.WriteRegister(0x4010, 0x0F)
+				a.WriteRegister(0x4013, 0x01)
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(54*7 + 1)
+			},
+			wantStatus: 0x10,
+		},
+		{
+			// IRQ が有効なら、最後のバイトを読んだときに DMC の割り込みフラグが立ち、IRQ を送る。$4015 の bit 7 で読め、読んでも下りない
+			name: "when DMC sample ends with IRQ enabled, send IRQ and set bit 7",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				mBus.EXPECT().ReadByCPU(gomock.Any()).Return(byte(0x00), nil).Times(1)
+				mBus.EXPECT().AddStallCycles(3).Times(1)
+				mBus.EXPECT().SendIRQ(true).Times(1)
+				a.WriteRegister(0x4010, 0x8F)
+				a.WriteRegister(0x4013, 0x00) // 1 バイト
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)
+				a.ReadStatus()
+			},
+			wantStatus: 0x80,
+		},
+		{
+			// $4015 を書くと DMC の割り込みフラグが下り、IRQ を取り下げる
+			name: "when $4015 is written, clear DMC IRQ and release IRQ",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				mBus.EXPECT().ReadByCPU(gomock.Any()).Return(byte(0x00), nil).Times(1)
+				mBus.EXPECT().AddStallCycles(3).Times(1)
+				gomock.InOrder(
+					mBus.EXPECT().SendIRQ(true),
+					mBus.EXPECT().SendIRQ(false),
+				)
+				a.WriteRegister(0x4010, 0x8F)
+				a.WriteRegister(0x4013, 0x00)
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)
+				a.WriteRegister(0x4015, 0x00)
+			},
+			wantStatus: 0x00,
+		},
+		{
+			// $4010 で IRQ を無効にしても DMC の割り込みフラグが下り、IRQ を取り下げる
+			name: "when IRQ is disabled by $4010, clear DMC IRQ and release IRQ",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				mBus.EXPECT().ReadByCPU(gomock.Any()).Return(byte(0x00), nil).Times(1)
+				mBus.EXPECT().AddStallCycles(3).Times(1)
+				gomock.InOrder(
+					mBus.EXPECT().SendIRQ(true),
+					mBus.EXPECT().SendIRQ(false),
+				)
+				a.WriteRegister(0x4010, 0x8F)
+				a.WriteRegister(0x4013, 0x00)
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)
+				a.WriteRegister(0x4010, 0x0F)
+			},
+			wantStatus: 0x00,
+		},
+		{
+			// 最後のバイトがサンプルバッファに残っているうちに $4015 で始め直すと、その場では読まない。
+			// 次の読み出しはバッファが空になってからのリロード DMA なので 4 サイクル止める
+			name: "when DMC is restarted while sample buffer is filled, next read stalls 4 cycles",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				gomock.InOrder(
+					mBus.EXPECT().ReadByCPU(domain.Address(0xC000)).Return(byte(0x00), nil),
+					mBus.EXPECT().AddStallCycles(3),
+					mBus.EXPECT().ReadByCPU(domain.Address(0xC000)).Return(byte(0x00), nil),
+					mBus.EXPECT().AddStallCycles(4),
+				)
+				a.WriteRegister(0x4010, 0x0F)
+				a.WriteRegister(0x4013, 0x00) // 1 バイト
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)                      // 1 バイト目を読んで終わる（バッファには残っている）
+				a.WriteRegister(0x4015, 0x10) // 始め直す
+				a.Run(54 * 7)                 // 8 刻み目でバッファが空になり、読む（1 バイトなのでまた終わる）
+			},
+			wantStatus: 0x00,
+		},
+		{
+			// 読み出しに失敗しても止まらず、0 を渡して進める（CPU は止める）
+			name: "when bus read fails, fill 0 and continue",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				mBus.EXPECT().ReadByCPU(domain.Address(0xC000)).Return(byte(0x00), errors.New("read error")).Times(1)
+				mBus.EXPECT().AddStallCycles(3).Times(1)
+				a.WriteRegister(0x4013, 0x01)
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)
+			},
+			wantStatus: 0x10,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mBus := mock_domain.NewMockBus(ctrl)
+
+			a := NewAPU()
+			a.SetBus(mBus)
+			tt.operate(a, mBus)
+
+			if got := a.ReadStatus(); got != tt.wantStatus {
+				t.Errorf("wrong status\ngot : %#02x\nwant: %#02x", got, tt.wantStatus)
+			}
+		})
+	}
+}
+
+func TestAPUDMCSound(t *testing.T) {
+	// $FF を流すと出力レベルが +2 ずつ上がり、$00 を流すと -2 ずつ下がる。出力の変化がミキサーへ届くことを確かめる
+	tests := []struct {
+		name   string
+		sample byte
+		wantUp bool // 出力（サンプル）が最初より大きくなるか
+	}{
+		{name: "when sample bits are all 1, output rises", sample: 0xFF, wantUp: true},
+		{name: "when sample bits are all 0, output falls", sample: 0x00, wantUp: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mBus := mock_domain.NewMockBus(ctrl)
+			mBus.EXPECT().ReadByCPU(gomock.Any()).Return(tt.sample, nil).AnyTimes()
+			mBus.EXPECT().AddStallCycles(gomock.Any()).AnyTimes()
+			mBus.EXPECT().SendIRQ(gomock.Any()).AnyTimes()
+
+			sink := &testAudioSink{sampleRate: 48000}
+			a := NewAPU()
+			a.SetBus(mBus)
+			a.SetAudioSink(sink)
+			a.WriteRegister(0x4011, 64)
+			a.WriteRegister(0x4010, 0x0F)
+			a.WriteRegister(0x4013, 0xFF)
+			a.WriteRegister(0x4015, 0x10)
+			// フィルタを通す前の変化を見るため、最初の数サンプルと、少し進めたあとのサンプルを比べる（90 Hz のハイパスが効く前）
+			a.Run(2000)
+			a.FlushAudio()
+			first := sink.samples[0]
+			last := sink.samples[len(sink.samples)-1]
+			if got := last > first; got != tt.wantUp {
+				t.Errorf("wrong direction\ngot : first %v, last %v\nwant: rises = %v", first, last, tt.wantUp)
 			}
 		})
 	}

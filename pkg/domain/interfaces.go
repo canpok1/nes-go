@@ -47,6 +47,7 @@ type Bus interface {
 	SendNMI(active bool)
 	SendIRQ(active bool)
 	TakeStallCycles() int
+	AddStallCycles(cycles int)
 }
 
 // Renderer ...

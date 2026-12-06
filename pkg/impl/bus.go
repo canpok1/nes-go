@@ -360,6 +360,11 @@ func (b *Bus) TakeStallCycles() int {
 	return c
 }
 
+// AddStallCycles ... CPU を止めるサイクル数を足す（DMC がサンプルを読むときの DMA）
+func (b *Bus) AddStallCycles(cycles int) {
+	b.stallCycles += cycles
+}
+
 // SendNMI ...
 func (b *Bus) SendNMI(active bool) {
 	b.cpu.ReceiveNMI(active)
