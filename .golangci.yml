@@ -55,6 +55,15 @@ linters:
               desc: pkg/headless は pkg/impl 配下に依存しない（docs/development/architecture.md）
             - pkg: nes-go/pkg/frontend
               desc: pkg/headless は ebiten を使う pkg/frontend に依存しない（docs/development/architecture.md）
+        # pkg/launcher はメニューとエミュレータの開始・停止を受け持つ。NES の部品は cmd から MachineFactory で受け取り、ebiten も使わない
+        launcher:
+          files:
+            - "**/pkg/launcher/**"
+          deny:
+            - pkg: nes-go/pkg/impl
+              desc: pkg/launcher は pkg/impl 配下に依存しない。NES は cmd が MachineFactory で組み立てる（docs/development/architecture.md）
+            - pkg: nes-go/pkg/frontend
+              desc: pkg/launcher は ebiten を使う pkg/frontend に依存しない（docs/development/architecture.md）
         # 置き換え済みの古いライブラリを使わない
         deprecated-libs:
           files:

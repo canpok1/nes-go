@@ -52,6 +52,14 @@ func (m *Renderer) Update() error {
 
 // Draw ... ebiten.Game の実装。Render が受け取った最新のフレームを画面に描く
 func (m *Renderer) Draw(screen *ebiten.Image) {
+	fps := m.drawFrame(screen, nil)
+	if m.enableDebugPrint {
+		ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
+	}
+}
+
+// drawFrame ... Render が受け取った最新のフレームを op で dst に描き、直近の FPS を返す
+func (m *Renderer) drawFrame(dst *ebiten.Image, op *ebiten.DrawImageOptions) float64 {
 	m.mu.Lock()
 	pixels := m.pixels
 	m.pixels = nil
@@ -61,10 +69,8 @@ func (m *Renderer) Draw(screen *ebiten.Image) {
 	if pixels != nil {
 		m.imageBuf.WritePixels(pixels)
 	}
-	screen.DrawImage(m.imageBuf, nil)
-	if m.enableDebugPrint {
-		ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
-	}
+	dst.DrawImage(m.imageBuf, op)
+	return fps
 }
 
 // Layout ... ebiten.Game の実装。論理的な画面の大きさは NES の解像度で固定し、ウィンドウに合わせて拡大する

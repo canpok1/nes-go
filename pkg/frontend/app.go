@@ -1,0 +1,258 @@
+package frontend
+
+import (
+	"errors"
+	"fmt"
+	"image/color"
+	"io/fs"
+	"nes-go/pkg/domain"
+	"nes-go/pkg/launcher"
+	"nes-go/pkg/log"
+	"strings"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+)
+
+const (
+	// appScale ... ウィンドウの中の論理的な画面を NES の解像度の何倍にするか。メニューの文字（6x16 ドット）を読める大きさにするため 2 倍にする
+	appScale = 2
+	// appWidth・appHeight ... 論理的な画面の大きさ
+	appWidth  = domain.ResolutionWidth * appScale
+	appHeight = domain.ResolutionHeight * appScale
+
+	// メニューの文字の大きさ（ebitenutil.DebugPrint のフォント）と配置
+	charWidth   = 6
+	lineHeight  = 16
+	menuMargin  = 16
+	menuItemTop = menuMargin + lineHeight*3 // 見出し・説明・空行の下から項目を並べる
+	menuFooter  = 2                         // 下に残す行（メッセージ・操作の説明）
+
+	// keyRepeatDelay・keyRepeatInterval ... 上下キーを押し続けたときに繰り返し始めるまでと、繰り返す間隔（ゲームループの回数）
+	keyRepeatDelay    = 20
+	keyRepeatInterval = 4
+)
+
+var (
+	menuBackground = color.RGBA{0x00, 0x00, 0x00, 0xd0}
+	menuCursor     = color.RGBA{0x30, 0x50, 0xa0, 0xff}
+)
+
+// App ... ROM を選ぶメニューとゲームの画面を出すウィンドウ（ebiten.Game の実装）。
+// ゲームの画面は Renderer が受け取ったフレームを描き、メニューは launcher.Launcher の中身を重ねて描く
+type App struct {
+	renderer *Renderer
+	launcher *launcher.Launcher
+	title    string
+	scale    float64
+
+	cursorX, cursorY int // 前のゲームループでのマウスの位置
+}
+
+// NewApp ... scale はウィンドウの大きさ（NES の解像度の何倍か）。waitFrame は NewRenderer と同じ
+func NewApp(scale float64, title string, enableDebugPrint bool, waitFrame bool) (*App, error) {
+	r, err := NewRenderer(scale, title, enableDebugPrint, waitFrame)
+	if err != nil {
+		return nil, fmt.Errorf(": %w", err)
+	}
+	rr, ok := r.(*Renderer)
+	if !ok {
+		return nil, errors.New("failed to make app, renderer is not *frontend.Renderer")
+	}
+	return &App{renderer: rr, title: title, scale: scale}, nil
+}
+
+// Renderer ... ゲームの画面の描き先。launcher.Options の Renderer に渡す
+func (a *App) Renderer() domain.Renderer {
+	return a.renderer
+}
+
+// Run ... l のメニューを出して、ウィンドウを閉じるまでゲームループを回す
+func (a *App) Run(l *launcher.Launcher) error {
+	a.launcher = l
+	defer l.Close()
+	ebiten.SetWindowSize(int(float64(domain.ResolutionWidth)*a.scale), int(float64(domain.ResolutionHeight)*a.scale))
+	ebiten.SetWindowTitle(a.title)
+	if err := ebiten.RunGame(a); err != nil {
+		return fmt.Errorf("failed to run game: %w", err)
+	}
+	return nil
+}
+
+// Update ... ebiten.Game の実装。落としたファイルとメニューの操作を Launcher に渡す
+func (a *App) Update() error {
+	l := a.launcher
+	l.Update()
+
+	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
+		l.Drop(paths)
+	}
+
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) || (l.MenuVisible() && inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) {
+		l.Press(launcher.KeyBack)
+	}
+	if l.MenuVisible() {
+		a.updateMenu(l)
+	}
+
+	if l.QuitRequested() {
+		return ebiten.Termination
+	}
+	return nil
+}
+
+func (a *App) updateMenu(l *launcher.Launcher) {
+	switch {
+	case repeated(ebiten.KeyArrowUp):
+		l.Press(launcher.KeyUp)
+	case repeated(ebiten.KeyArrowDown):
+		l.Press(launcher.KeyDown)
+	case repeated(ebiten.KeyPageUp), repeated(ebiten.KeyArrowLeft):
+		l.Press(launcher.KeyPageUp)
+	case repeated(ebiten.KeyPageDown), repeated(ebiten.KeyArrowRight):
+		l.Press(launcher.KeyPageDown)
+	case inpututil.IsKeyJustPressed(ebiten.KeyEnter), inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter):
+		l.Press(launcher.KeyEnter)
+	}
+
+	// マウス：重ねた行にカーソルを合わせ、クリックで選ぶ。ホイールで上下に動かす
+	if _, wy := ebiten.Wheel(); wy > 0 {
+		l.Press(launcher.KeyUp)
+	} else if wy < 0 {
+		l.Press(launcher.KeyDown)
+	}
+	_, y := ebiten.CursorPosition()
+	row := (y - menuItemTop) / lineHeight
+	if y < menuItemTop {
+		row = -1
+	}
+	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
+		l.Click(row)
+	} else if a.moved(ebiten.CursorPosition()) {
+		l.Point(row)
+	}
+}
+
+// moved ... マウスが前のゲームループから動いたか（動いていないのにキーで動かしたカーソルを奪わないため）
+func (a *App) moved(x, y int) bool {
+	m := x != a.cursorX || y != a.cursorY
+	a.cursorX, a.cursorY = x, y
+	return m
+}
+
+// repeated ... キーを押した瞬間か、押し続けて繰り返すタイミングか
+func repeated(k ebiten.Key) bool {
+	d := inpututil.KeyPressDuration(k)
+	return d == 1 || (d > keyRepeatDelay && d%keyRepeatInterval == 0)
+}
+
+// droppedPaths ... ウィンドウに落としたファイルとフォルダの実際のパス
+func droppedPaths(fsys fs.FS) []string {
+	if fsys == nil {
+		return nil
+	}
+	ents, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		log.Warn("failed to read dropped files: %v", err)
+		return nil
+	}
+	paths := []string{}
+	for _, e := range ents {
+		if p, ok := e.(ebiten.AbsPather); ok {
+			paths = append(paths, p.AbsPath())
+		}
+	}
+	return paths
+}
+
+// Draw ... ebiten.Game の実装。ゲームの画面を描き、メニューを開いていれば重ねて描く
+func (a *App) Draw(screen *ebiten.Image) {
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(appScale, appScale)
+	fps := a.renderer.drawFrame(screen, op)
+
+	l := a.launcher
+	if !l.MenuVisible() {
+		if a.renderer.enableDebugPrint {
+			ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
+		}
+		return
+	}
+	drawMenu(screen, l)
+}
+
+// menuRows ... メニューの項目を並べられる行数
+const menuRows = (appHeight-menuItemTop-menuMargin)/lineHeight - menuFooter
+
+// menuCols ... 1行に書ける文字数
+const menuCols = (appWidth - menuMargin*2) / charWidth
+
+func drawMenu(screen *ebiten.Image, l *launcher.Launcher) {
+	vector.FillRect(screen, 0, 0, appWidth, appHeight, menuBackground, false)
+
+	v := l.View(menuRows)
+	ebitenutil.DebugPrintAt(screen, truncateLeft(printable(v.Title), menuCols), menuMargin, menuMargin)
+	ebitenutil.DebugPrintAt(screen, truncateRight(printable(v.Hint), menuCols), menuMargin, menuMargin+lineHeight)
+
+	for i, label := range v.Items {
+		y := menuItemTop + i*lineHeight
+		prefix := "  "
+		if i == v.Cursor {
+			vector.FillRect(screen, menuMargin-4, float32(y), appWidth-(menuMargin-4)*2, lineHeight, menuCursor, false)
+			prefix = "> "
+		}
+		ebitenutil.DebugPrintAt(screen, truncateRight(prefix+printable(label), menuCols), menuMargin, y)
+	}
+	if v.HasAbove {
+		ebitenutil.DebugPrintAt(screen, "^", appWidth-menuMargin, menuItemTop)
+	}
+	if v.HasBelow {
+		ebitenutil.DebugPrintAt(screen, "v", appWidth-menuMargin, menuItemTop+(menuRows-1)*lineHeight)
+	}
+
+	footerY := appHeight - menuMargin - lineHeight*menuFooter
+	if v.Message != "" {
+		ebitenutil.DebugPrintAt(screen, truncateRight("! "+printable(v.Message), menuCols), menuMargin, footerY)
+	}
+	help := "Up/Down: move  Enter/Click: select  Esc: back"
+	if l.Running() {
+		help = "Up/Down: move  Enter/Click: select  Esc: back / resume"
+	}
+	ebitenutil.DebugPrintAt(screen, help, menuMargin, footerY+lineHeight)
+}
+
+// printable ... DebugPrint のフォントに無い文字（ASCII 以外）を「?」にする
+func printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r > 0x7e {
+			b.WriteByte('?')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// truncateRight ... n 文字を超えたら末尾を「...」にする
+func truncateRight(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n-3] + "..."
+}
+
+// truncateLeft ... n 文字を超えたら先頭を「...」にする（パスの末尾を残すため）
+func truncateLeft(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return "..." + s[len(s)-(n-3):]
+}
+
+// Layout ... ebiten.Game の実装。論理的な画面の大きさは NES の解像度の appScale 倍で固定し、ウィンドウに合わせて拡大する
+func (a *App) Layout(outsideWidth, outsideHeight int) (int, int) {
+	return appWidth, appHeight
+}

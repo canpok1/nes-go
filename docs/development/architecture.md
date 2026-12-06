@@ -5,7 +5,7 @@
 ## パッケージ構成
 
 ```
-cmd/nes-go/           本体。引数の ROM を読み、ebiten のウィンドウで動かす
+cmd/nes-go/           本体。ebiten のウィンドウで、メニューから選んだ ROM（引数があればその ROM）を動かす
 cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
 cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で保存する
 pkg/domain/           NES 全体のループ（NES 構造体）、interface 定義、iNES ヘッダの解析、VRAM、
@@ -22,6 +22,9 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   renderer.go         ebiten による描画（domain.Renderer の実装）
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
   audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
+  app.go              ウィンドウ（ebiten.Game の実装）。ゲームの画面にメニューを重ねて描き、キー・マウス・ドラッグ&ドロップを pkg/launcher に渡す
+pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
+                      ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
 pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink。ebiten を使わない
                       （cmd/nes-headless とテストが使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
@@ -38,7 +41,9 @@ import 文から読み取れる依存は次のとおり。
 cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/component ──→ pkg/domain ──→ pkg/log
    │             └──────────────────────────────→ pkg/impl/component
    ├────→ pkg/frontend ──→ ebiten
-   │            └────────────────────────────────────────────────────→ pkg/domain, pkg/log
+   │            ├────────────────────────────────────────────────────→ pkg/domain, pkg/log
+   │            └──→ pkg/launcher
+   ├────→ pkg/launcher ──────────────────────────────────────────────→ pkg/domain, pkg/log
    └────→ pkg/headless ──────────────────────────────────────────────→ pkg/domain
 ```
 
@@ -53,6 +58,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
 - `pkg/impl` 配下から ebiten や `pkg/frontend` への import
 - `pkg/frontend` から `pkg/impl` 配下への import
 - `pkg/headless` から `pkg/impl` 配下・`pkg/frontend`（ebiten）への import
+- `pkg/launcher` から `pkg/impl` 配下・`pkg/frontend`（ebiten）への import。NES の部品は `cmd/nes-go` が `launcher.MachineFactory` で組み立てて渡す
 
 この依存ルールは golangci-lint の depguard で検査している（`.golangci.yml` の `depguard.rules`、`make lint`）。新しいパッケージを足すときは、ここと `.golangci.yml` の両方に置き場所と依存してよい先を書き足す。
 
@@ -69,13 +75,17 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
 | `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
+| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、設定ファイル。描き方とキーの割り当ては `pkg/frontend/app.go` が持つ |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
 
-1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`APU`・`Renderer`・`Pad`・`AudioSink`（`ENABLE_AUDIO` のとき）を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
+1. `cmd/nes-go/main.go` が `frontend.App`（ウィンドウ）・`Pad`・`AudioSink`（`ENABLE_AUDIO` のとき）と、`Bus`・`CPU`・`PPU`・`APU` を組み立てて `domain.NES` を作る関数（`launcher.MachineFactory`）を作り、`launcher.Launcher` に渡す。引数に ROM があれば `Launcher.Open` ですぐに動かし、`App.Run` で ebiten のゲームループを始める（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
+    - ROM を開くたびに（メニューで選ぶ・ドラッグ&ドロップ・Reset）、`Launcher` は動いている NES を止めてから、`MachineFactory` で新しい `domain.NES` を作って `Setup` し、goroutine で `Run1Cycle` を回す。`AudioSink`（audio.Context はプロセスに1つ）と `Pad` は使い回す
+    - メニューを開いているあいだは、`Launcher` が `Renderer` を包んだもの（`gatedRenderer`）が、フレームを渡したあとで待つので NES が一時停止する。止めるときは待っている `Render` がエラーを返し、goroutine が終わる。`Run1Cycle` のエラーや panic は goroutine の中で受け止め、メニューにメッセージを出す
+    - `NES.Run`（goroutine で `Run1Cycle` を回し、メインの goroutine で `Renderer.Run` を呼ぶ）は `cmd/nes-go` では使わない
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
-3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る
+3. `Run1Cycle` は `Launcher` の goroutine で回り、メインの goroutine は `App.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `App.Draw` がそれを画面に描き、メニューを開いていれば重ねて描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る
 4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）。OAMDMA で CPU が止まるサイクル（513 / 514。get / put の区別に `APU.CPUCycles` を使う）と DMC の DMA のサイクル（APU が `Bus.AddStallCycles` で伝える）は、Bus が数えて `Bus.TakeStallCycles` で CPU の命令のサイクル数に足す
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
