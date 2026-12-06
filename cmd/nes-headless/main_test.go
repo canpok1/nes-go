@@ -62,3 +62,36 @@ func TestParseIntSet(t *testing.T) {
 		})
 	}
 }
+
+type recordSink struct {
+	rate    int
+	samples []float32
+}
+
+func (r *recordSink) SampleRate() int         { return r.rate }
+func (r *recordSink) Write(samples []float32) { r.samples = append(r.samples, samples...) }
+
+func TestAudioSinks(t *testing.T) {
+	a := &recordSink{rate: 48000}
+	b := &recordSink{rate: 44100}
+	sinks := audioSinks{a, b}
+	sinks.Write([]float32{0.1, 0.2})
+	sinks.Write([]float32{0.3})
+
+	tests := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{name: "when sample rate is asked, return first sink's rate", got: sinks.SampleRate(), want: 48000},
+		{name: "when written, first sink gets all samples", got: a.samples, want: []float32{0.1, 0.2, 0.3}},
+		{name: "when written, second sink gets all samples", got: b.samples, want: []float32{0.1, 0.2, 0.3}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if !reflect.DeepEqual(test.got, test.want) {
+				t.Errorf("wrong value\nwant:%#v\ngot :%#v", test.want, test.got)
+			}
+		})
+	}
+}

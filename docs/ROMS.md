@@ -23,6 +23,8 @@
 
 ```bash
 go run ./cmd/nes-headless -input <手元の入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
+# 画面と音の入った MP4 で見るとき（ffmpeg が必要）
+go run ./cmd/nes-headless -input <手元の入力スクリプト> -video /tmp/play.mp4 <ROMファイルのパス>
 ```
 
 ## asmファイルからの作成方法

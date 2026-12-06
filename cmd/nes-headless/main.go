@@ -1,4 +1,4 @@
-// nes-headless は画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して、指定したフレームの画面を PNG で、音を WAV で保存する。
+// nes-headless は画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して、指定したフレームの画面を PNG で、音を WAV で、画面と音を MP4 で保存する。
 // 実 ROM での動作確認（CI や Xvfb の無い環境を含む）に使う
 package main
 
@@ -37,6 +37,8 @@ func run() error {
 	watch := flag.String("watch", "", "PNG を保存するときに値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	cpuprofile := flag.String("cpuprofile", "", "CPU プロファイルの出力先（性能の調査用）")
 	wav := flag.String("wav", "", "音を WAV（48 kHz・16 ビット・モノラル）で保存するパス（省略すると音のサンプルを作らない）")
+	video := flag.String("video", "", "画面と音を MP4（H.264・AAC）で保存するパス。ffmpeg が要る")
+	videoScale := flag.Int("video-scale", 3, "-video の画面を何倍に拡大するか")
 	flag.Parse()
 
 	if *cpuprofile != "" {
@@ -88,8 +90,26 @@ func run() error {
 		return fmt.Errorf("failed to parse watch: %w", err)
 	}
 
+	// 動画は ffmpeg が無いと作れないので、ROM を動かす前に起動して確かめる
+	var videoWriter *headless.VideoWriter
+	if *video != "" {
+		videoWriter, err = headless.NewVideoWriter(*video, *videoScale, WAV_SAMPLE_RATE)
+		if err != nil {
+			return fmt.Errorf("failed to create video writer: %w", err)
+		}
+		defer func() {
+			// 途中で失敗したときに ffmpeg と一時ファイルを片付ける（正常に終わったときは下で Close 済み）
+			_ = videoWriter.Close()
+		}()
+	}
+
 	bus := impl.NewBus()
 	renderer := headless.NewRenderer(func(frame int, s *domain.Screen) error {
+		if videoWriter != nil {
+			if err := videoWriter.WriteFrame(s); err != nil {
+				return fmt.Errorf("failed to write video frame: %w", err)
+			}
+		}
 		if !shotSet[frame] && (*shotEvery <= 0 || frame%*shotEvery != 0) {
 			return nil
 		}
@@ -124,8 +144,19 @@ func run() error {
 		Renderer: renderer,
 		Recorder: &domain.Recorder{},
 	}
+	var sinks audioSinks
 	if wavSink != nil {
-		nes.AudioSink = wavSink
+		sinks = append(sinks, wavSink)
+	}
+	if videoWriter != nil {
+		sinks = append(sinks, videoWriter)
+	}
+	switch len(sinks) {
+	case 0:
+	case 1:
+		nes.AudioSink = sinks[0]
+	default:
+		nes.AudioSink = sinks
 	}
 	if err := nes.Setup(romPath); err != nil {
 		return fmt.Errorf("failed to setup: %w", err)
@@ -140,14 +171,35 @@ func run() error {
 	elapsed := time.Since(start)
 	log.Info("%v frames in %v (%.1f fps)", *frames, elapsed, float64(*frames)/elapsed.Seconds())
 
-	if wavSink != nil {
+	if len(sinks) > 0 {
 		nes.APU.FlushAudio()
+	}
+	if wavSink != nil {
 		if err := wavSink.SaveWAV(*wav); err != nil {
 			return fmt.Errorf("failed to save wav: %w", err)
 		}
 		log.Info("wav: %v (%v samples)", *wav, len(wavSink.Samples()))
 	}
+	if videoWriter != nil {
+		if err := videoWriter.Close(); err != nil {
+			return fmt.Errorf("failed to save video: %w", err)
+		}
+		log.Info("video: %v (%v frames)", *video, videoWriter.Frames())
+	}
 	return nil
+}
+
+// audioSinks ... 音のサンプルを複数の AudioSink に配る（-wav と -video を同時に指定したとき）。サンプルレートは先頭のものを使う
+type audioSinks []domain.AudioSink
+
+func (a audioSinks) SampleRate() int {
+	return a[0].SampleRate()
+}
+
+func (a audioSinks) Write(samples []float32) {
+	for _, s := range a {
+		s.Write(samples)
+	}
 }
 
 func parseIntList(s string, base int) ([]int, error) {
