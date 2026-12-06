@@ -1,6 +1,7 @@
 package it
 
 import (
+	"errors"
 	"testing"
 
 	"nes-go/pkg/domain"
@@ -103,6 +104,64 @@ func TestNESSetupAudioSink(t *testing.T) {
 
 			if err := n.Setup(ROM_PATH); err != nil {
 				t.Fatalf("failed to setup\nerr: %v", err)
+			}
+		})
+	}
+}
+
+// TestNESRun1CycleFrameEnd は、フレームを描いた Run1Cycle が Render を呼んだところで返り（命令を実行しない）、
+// 次の Run1Cycle がパッドの読み込みから続けることを確かめる
+func TestNESRun1CycleFrameEnd(t *testing.T) {
+	loadErr := errors.New("load error")
+	tests := []struct {
+		name    string
+		pad1Err error
+		wantErr error
+	}{
+		{name: "when frame is rendered, return there and load pads at next call"},
+		{name: "when pad load fails, return the error at next call", pad1Err: loadErr, wantErr: loadErr},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mCPU := mock_domain.NewMockCPU(ctrl)
+			mPPU := mock_domain.NewMockPPU(ctrl)
+			mAPU := mock_domain.NewMockAPU(ctrl)
+			mRenderer := mock_domain.NewMockRenderer(ctrl)
+			mPad1 := mock_domain.NewMockPad(ctrl)
+			mPad2 := mock_domain.NewMockPad(ctrl)
+
+			n := domain.NES{CPU: mCPU, PPU: mPPU, APU: mAPU, Renderer: mRenderer, Pad1: mPad1, Pad2: mPad2, Recorder: &domain.Recorder{}}
+
+			// 1回目: PPU がフレームを返したら、Render の中では AtFrameEnd が true で、Render のあとは CPU も APU も進めない
+			mPPU.EXPECT().Run(0).Return(&domain.Screen{}, nil)
+			mRenderer.EXPECT().Render(gomock.Any()).DoAndReturn(func(*domain.Screen) error {
+				if !n.AtFrameEnd() {
+					t.Errorf("wrong position in render\nwant: frame end\ngot : not frame end")
+				}
+				return nil
+			})
+			if err := n.Run1Cycle(); err != nil {
+				t.Fatalf("failed to run\nerr: %v", err)
+			}
+			if !n.AtFrameEnd() {
+				t.Fatalf("wrong position after render\nwant: frame end\ngot : not frame end")
+			}
+
+			// 2回目: PPU は進めず、パッドを1回ずつ読み込んでから APU・CPU を進める
+			load1 := mPad1.EXPECT().Load().Return(tt.pad1Err)
+			if tt.pad1Err == nil {
+				load2 := mPad2.EXPECT().Load().After(load1)
+				apu := mAPU.EXPECT().Run(0).After(load2)
+				mCPU.EXPECT().Run().Return(2, nil).After(apu)
+			}
+			err := n.Run1Cycle()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("wrong error\nwant: %v\ngot : %v", tt.wantErr, err)
+			}
+			if n.AtFrameEnd() {
+				t.Errorf("wrong position after next call\nwant: not frame end\ngot : frame end")
 			}
 		})
 	}

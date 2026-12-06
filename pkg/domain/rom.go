@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -159,4 +160,18 @@ func ParseROM(data []byte) (*ROM, error) {
 		return nil, fmt.Errorf("failed to parse rom: %w", err)
 	}
 	return r, nil
+}
+
+// Hash ... ROM の中身（PRG-ROM と CHR-ROM。iNES のヘッダとトレーナーは含めない）の SHA-256。状態のファイルがどの ROM のものかを確かめるのに使う
+func (r *ROM) Hash() [32]byte {
+	h := sha256.New()
+	if r.Prgrom != nil {
+		h.Write(*r.Prgrom)
+	}
+	if r.Chrrom != nil {
+		h.Write(*r.Chrrom)
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
 }

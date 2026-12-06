@@ -72,6 +72,9 @@ go run ./cmd/nes-go [ROMファイルのパス]
 go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
 # 動かした様子を画面と音の入った MP4 で保存する（ffmpeg が必要）
 go run ./cmd/nes-headless -input <入力スクリプト> -video /tmp/play.mp4 <ROMファイルのパス>
+# 600 フレーム目の状態を保存し、そこから別の入力スクリプトを再生する（形式は docs/development/state-format.md）
+go run ./cmd/nes-headless -input <入力スクリプト> -frames 600 -save-state /tmp/start.json <ROMファイルのパス>
+go run ./cmd/nes-headless -load-state /tmp/start.json -input <続きの入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
 
 # テスト（Linux では GL/X11 の開発ライブラリが必要。CI と同じ手順は .github/workflows/test.yml）
 go test ./...
