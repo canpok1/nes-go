@@ -517,34 +517,44 @@ func TestAPUPulseFrameClocks(t *testing.T) {
 func TestAPUAudioSink(t *testing.T) {
 	tests := []struct {
 		name        string
-		setSink     bool
+		clearSink   bool // Sink を渡したあと SetAudioSink(nil) で外すか
 		cycles      int
-		flush       bool
+		flushes     int
 		wantSamples int
+		wantWrites  int
 	}{
 		{
-			// Sink が無ければサンプルを作らず、Run も FlushAudio も何もしない
-			name:        "when audio sink is nil, make no samples",
-			setSink:     false,
+			// Sink を外せばサンプルを作らず、Run も FlushAudio も外した Sink へ書かない
+			name:        "when audio sink is cleared by nil, write nothing to the old sink",
+			clearSink:   true,
 			cycles:      10000,
-			flush:       true,
+			flushes:     1,
 			wantSamples: 0,
+			wantWrites:  0,
 		},
 		{
 			// 512 サンプルに満たない端数は Run では渡さない（10000 サイクル ≒ 268 サンプル）
 			name:        "when samples are less than 512, not write until flush",
-			setSink:     true,
 			cycles:      10000,
-			flush:       false,
+			flushes:     0,
 			wantSamples: 0,
+			wantWrites:  0,
 		},
 		{
 			// FlushAudio で端数を渡す
 			name:        "when flushed, write remaining samples",
-			setSink:     true,
 			cycles:      10000,
-			flush:       true,
+			flushes:     1,
 			wantSamples: 268,
+			wantWrites:  1,
+		},
+		{
+			// 渡すサンプルが無ければ、FlushAudio は空のサンプルで Write を呼ばない
+			name:        "when flushed twice, second flush writes nothing",
+			cycles:      10000,
+			flushes:     2,
+			wantSamples: 268,
+			wantWrites:  1,
 		},
 	}
 
@@ -552,17 +562,19 @@ func TestAPUAudioSink(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sink := &testAudioSink{sampleRate: 48000}
 			a := NewAPU()
-			if tt.setSink {
-				a.SetAudioSink(sink)
-			} else {
+			a.SetAudioSink(sink)
+			if tt.clearSink {
 				a.SetAudioSink(nil)
 			}
 			a.Run(tt.cycles)
-			if tt.flush {
+			for i := 0; i < tt.flushes; i++ {
 				a.FlushAudio()
 			}
 			if got := len(sink.samples); got != tt.wantSamples {
 				t.Errorf("wrong number of samples\ngot : %v\nwant: %v", got, tt.wantSamples)
+			}
+			if sink.writes != tt.wantWrites {
+				t.Errorf("wrong number of writes\ngot : %v\nwant: %v", sink.writes, tt.wantWrites)
 			}
 		})
 	}
