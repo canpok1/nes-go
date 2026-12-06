@@ -43,15 +43,65 @@ func TestCPUInterrupts(t *testing.T) {
 			wantI:       true,
 		},
 		{
-			// IRQ を出す部品は無いので、I = 0 でも割り込まずに命令（BRK）を実行する。
+			// IRQ 線が立っていなければ、I = 0 でも割り込まずに命令（BRK）を実行する。
 			// BRK は2バイト後を積み、P は B = 1 で積む
-			name: "when I flag is 0, not interrupt and execute BRK",
+			name: "when I flag is 0 and IRQ is not active, not interrupt and execute BRK",
 			setup: func(c *CPU, b *Bus) {
 				c.registers.P.UpdateAll(0x00)
 			},
 			wantCycle:   7,
 			wantPC:      0xFFFE,
 			wantPushedP: 0x30,
+			wantI:       true,
+		},
+		{
+			// IRQ は 7 サイクルで、IRQ のベクタ（BRK と共有）へ飛ぶ。P は B = 0、bit 5 = 1 で積む
+			name: "when IRQ is active and I flag is 0, jump to IRQ vector in 7 cycles",
+			setup: func(c *CPU, b *Bus) {
+				c.registers.P.UpdateAll(0x00)
+				c.ReceiveIRQ(true)
+			},
+			wantCycle:   7,
+			wantPC:      0xFFFE,
+			wantPushedP: 0x20,
+			wantI:       true,
+		},
+		{
+			// I = 1 なら IRQ を受けず、命令（BRK）を実行する。BRK なので P は B = 1 で積まれる
+			name: "when IRQ is active and I flag is 1, not interrupt and execute BRK",
+			setup: func(c *CPU, b *Bus) {
+				c.registers.P.UpdateAll(0x04)
+				c.ReceiveIRQ(true)
+			},
+			wantCycle:   7,
+			wantPC:      0xFFFE,
+			wantPushedP: 0x34,
+			wantI:       true,
+		},
+		{
+			// IRQ 線が下りていれば割り込まない
+			name: "when IRQ becomes inactive, not interrupt and execute BRK",
+			setup: func(c *CPU, b *Bus) {
+				c.registers.P.UpdateAll(0x00)
+				c.ReceiveIRQ(true)
+				c.ReceiveIRQ(false)
+			},
+			wantCycle:   7,
+			wantPC:      0xFFFE,
+			wantPushedP: 0x30,
+			wantI:       true,
+		},
+		{
+			// NMI と IRQ が同時なら NMI が先
+			name: "when NMI and IRQ are received at the same time, NMI is handled first",
+			setup: func(c *CPU, b *Bus) {
+				c.registers.P.UpdateAll(0x00)
+				c.ReceiveIRQ(true)
+				c.ReceiveNMI(true)
+			},
+			wantCycle:   7,
+			wantPC:      0xFBFA,
+			wantPushedP: 0x20,
 			wantI:       true,
 		},
 		{

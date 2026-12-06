@@ -10,6 +10,7 @@ type NES struct {
 	Bus      Bus
 	CPU      CPU
 	PPU      PPU
+	APU      APU
 	Pad1     Pad
 	Pad2     Pad
 	Renderer Renderer
@@ -28,9 +29,10 @@ func (n *NES) Setup(p string) error {
 
 	vram := NewVRAM()
 
-	n.Bus.Setup(rom, n.PPU, n.CPU, vram, n.Pad1, n.Pad2)
+	n.Bus.Setup(rom, n.PPU, n.CPU, n.APU, vram, n.Pad1, n.Pad2)
 	n.CPU.SetBus(n.Bus)
 	n.PPU.SetBus(n.Bus)
+	n.APU.SetBus(n.Bus)
 
 	n.CPU.SetRecorder(n.Recorder)
 	n.PPU.SetRecorder(n.Recorder)
@@ -74,6 +76,9 @@ func (n *NES) Run1Cycle() error {
 	} else {
 		n.ppuDelayCycle = n.ppuDelayCycle - n.cpuBeforeCycle
 	}
+
+	// APU は CPU のクロックで進む。PPU と同じく、前の命令のサイクル数だけ進める
+	n.APU.Run(n.cpuBeforeCycle)
 
 	n.Recorder.Cycle = n.Recorder.Cycle + n.cpuBeforeCycle
 

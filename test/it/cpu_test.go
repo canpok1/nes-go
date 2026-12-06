@@ -45,6 +45,7 @@ func TestCPU(t *testing.T) {
 		Bus:      bus,
 		CPU:      cpu,
 		PPU:      ppu,
+		APU:      impl.NewAPU(),
 		Pad1:     mock_domain.NewMockPad(ctrl),
 		Pad2:     mock_domain.NewMockPad(ctrl),
 		Renderer: mRenderer,
