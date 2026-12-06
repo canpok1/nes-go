@@ -10,10 +10,12 @@ nes-go を実装・レビューするときに参照する、NES（NTSC 版フ�
 |---|---|---|
 | [cpu.md](./cpu.md) | CPU（2A03 の 6502 部分）：レジスタ、フラグ、アドレッシングモード、サイクル数、割り込み | `pkg/impl/cpu.go`、`pkg/impl/instruction/`、`pkg/impl/component/cpuregisters.go` |
 | [ppu.md](./ppu.md) | PPU（2C02）：レジスタ `$2000`〜`$2007`、内部レジスタ v / t / x / w、スクロール、フレームのタイミング、描画、スプライト、スプライト0ヒット、パレット | `pkg/impl/ppu2.go`、`pkg/impl/component/` の PPU 関係、`pkg/domain/vram.go` |
-| [apu.md](./apu.md) | APU：レジスタ `$4000`〜`$4017`、フレームカウンタ、長さカウンタ | （未実装。`pkg/impl/bus.go` が値を保存するだけ） |
+| [apu.md](./apu.md) | APU：レジスタ `$4000`〜`$4017`、フレームカウンタ、長さカウンタ | `pkg/impl/bus.go`（`$4000`〜`$4017` の入口） |
 | [memory-map.md](./memory-map.md) | CPU と PPU のアドレス空間、ミラー、割り込みベクタ、OAMDMA | `pkg/impl/bus.go` |
-| [cartridge.md](./cartridge.md) | iNES ファイル形式、マッパー0（NROM）、ネームテーブルのミラーリング | `pkg/domain/rom.go`、`pkg/impl/bus.go` |
+| [cartridge.md](./cartridge.md) | iNES ファイル形式、マッパー0（NROM）、ネームテーブルのミラーリング | `pkg/domain/rom.go` |
 | [controller.md](./controller.md) | 標準コントローラ（`$4016` / `$4017`） | `pkg/impl/pad.go`、`pkg/domain/pad.go`、`pkg/impl/bus.go` |
+
+`pkg/impl/bus.go` はアドレスごとに複数の要約にまたがる。bus.go を開いたときは memory-map.md を読むよう指示され、そこから触るアドレスに応じた要約へ案内する（`.claude/rules/spec-memory-map.md`）。
 
 ## スーパーマリオブラザーズで特に効く点
 

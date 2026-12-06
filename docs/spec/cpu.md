@@ -69,7 +69,7 @@ NV1B DIZC
 
 ## サイクル数
 
-命令ごとの基本サイクル数は [6502 instructions](https://www.nesdev.org/wiki/6502_instructions) と [Instruction reference](https://www.nesdev.org/wiki/Instruction_reference) の表にある。nes-go では `pkg/domain/consts.go` の `OpcodeProps` に持っている。追加分は次のとおり。
+命令ごとの基本サイクル数は [6502 instructions](https://www.nesdev.org/wiki/6502_instructions) と [Instruction reference](https://www.nesdev.org/wiki/Instruction_reference) の表にある。追加分は次のとおり。
 
 - **読み出し命令** で、絶対,X・絶対,Y・間接,Y の実効アドレスが **ページをまたぐと +1**（LDA・ADC・CMP・AND など）
 - **書き込み命令**（STA など）と **読み書き命令**（INC・ASL など）は、ページをまたぐかどうかにかかわらず常にその1サイクルを含む（表の値がすでに多い）。追加はしない
@@ -123,5 +123,6 @@ NV1B DIZC
 
 ## 実装メモ
 
+- 命令ごとの基本サイクル数は `pkg/domain/consts.go` の `OpcodeProps` に持っている
 - nestest（`test/roms/cpu-test/`）は `$C000` から自動で実行する。期待するログ（nestest.log）の初期状態は P = `$24`、S = `$FD`。命令の振る舞いを変えたら、nestest.log の該当する命令の行と照らし合わせる
 - NES の 6502 は10進モードが無いので、ADC / SBC で D フラグを見て BCD 演算をしてはいけない

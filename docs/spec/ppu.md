@@ -29,7 +29,7 @@ NTSC 版の PPU の要約。PPU は CPU とは別のアドレス空間（14 ビ�
 |---|---|---|---|---|
 | `$2000` | PPUCTRL | W | `VPHB SINN` | V: VBlank で NMI を出す / P: マスタ・スレーブ（常に 0） / H: スプライトの大きさ（0: 8×8、1: 8×16） / B: BG のパターンテーブル（0: `$0000`、1: `$1000`） / S: 8×8 スプライトのパターンテーブル / I: PPUDATA アクセス後のアドレス増分（0: +1、1: +32） / NN: ベースのネームテーブル（`$2000`・`$2400`・`$2800`・`$2C00`） |
 | `$2001` | PPUMASK | W | `BGRs bMmG` | BGR: 色の強調 / s: スプライトを描く / b: BG を描く / M: 左端8ドットにスプライトを描く / m: 左端8ドットに BG を描く / G: グレースケール |
-| `$2002` | PPUSTATUS | R | `VSO- ----` | V: VBlank / S: スプライト0ヒット / O: スプライトオーバーフロー / 下位5ビット: オープンバス（直前に PPU のポートへ書いた値の残り） |
+| `$2002` | PPUSTATUS | R | `VSO- ----` | V: VBlank / S: スプライト0ヒット / O: スプライトオーバーフロー / 下位5ビット: オープンバス（PPU の I/O ラッチの値。下記「読み書きの副作用」） |
 | `$2003` | OAMADDR | W | | OAM のアドレス |
 | `$2004` | OAMDATA | R/W | | OAM のデータ。書くと OAMADDR が +1 される。読んでも増えない |
 | `$2005` | PPUSCROLL | W ×2 | | 1回目で X、2回目で Y のスクロール。w ラッチを `$2006` と共有する |
@@ -133,7 +133,7 @@ Y のインクリメント：
 - VBlank フラグ（PPUSTATUS bit 7）はスキャンライン 241 の dot 1 で立ち、プリレンダーラインの dot 1 で下りる。`$2002` を読んでも下りる
 - NMI は「VBlank フラグが立っている」かつ「PPUCTRL の V が 1」のときに出る。CPU の NMI は立ち下がりエッジで受けるので、この条件が偽から真になったときに1回だけ出る
   - VBlank 中に V を 0 → 1 にすると、その場で NMI が出る（上記の条件が真になるため）。V を 1 のまま `$2002` を読んでフラグを下ろし、また立つことは無いので、1回の VBlank で NMI は最大1回（V を 0 → 1 に繰り返し切り替えない限り）
-- VBlank フラグが立つ瞬間（スキャンライン 241 の dot 1）の前後数ドットで `$2002` を読むと結果が変わる。dot 0〜1 で読むと bit 7 は 0 で読めてフラグは下り、そのフレームの NMI も出ない。その1〜2ドット後でも NMI が出ないことがある
+- VBlank フラグが立つ瞬間（スキャンライン 241 の dot 1）の前後数ドットで `$2002` を読むと結果が変わる。フラグが立つ1ドット前（dot 0）に読むと 0 が読め、そのフレームはフラグも NMI も出ない。立つのと同じドットか1ドット後（dot 1〜2）に読むとフラグは下り、そのフレームの NMI は出ない（このとき bit 7 が 1 で読めるか 0 で読めるかは、出典のページによって記述が分かれる）
 - VBlank フラグを `$2002` のポーリングで待つと、上記の競合で取りこぼすことがある。ゲームは NMI を使う
 
 出典: [PPU registers#Vblank flag](https://www.nesdev.org/wiki/PPU_registers#Vblank_flag)、[PPU registers#Vblank NMI](https://www.nesdev.org/wiki/PPU_registers#Vblank_NMI)、[NMI](https://www.nesdev.org/wiki/NMI)、[PPU frame timing#VBL Flag Timing](https://www.nesdev.org/wiki/PPU_frame_timing#VBL_Flag_Timing)
