@@ -15,16 +15,18 @@ import (
 )
 
 // newTestBus はテスト用に Setup 済みの Bus を返す。
-// PRG-ROM は prgSize バイトで、各バイトに「先頭からのオフセットの下位8ビット」を入れる。
-// CHR-ROM は 0x2000 バイトで、同じく「オフセットの下位8ビット」を入れる。
+// PRG-ROM は prgSize バイトで、各バイトに「先頭からのオフセットの下位8ビット」を入れ、
+// 16KB ごとのバンクを区別できるよう2つ目のバンク（0x4000〜）は最上位ビットを反転する。
+// CHR-ROM は 0x2000 バイトで、同じく「オフセットの下位8ビット」を入れ、
+// パターンテーブル1（0x1000〜）は最上位ビットを反転する。
 func newTestBus(prgSize int, ppu domain.PPU, cpu domain.CPU, pad1, pad2 domain.Pad) (*Bus, *domain.VRAM) {
 	prg := make(domain.PRGROM, prgSize)
 	for i := range prg {
-		prg[i] = byte(i)
+		prg[i] = byte(i) ^ byte(i>>14)*0x80
 	}
 	chr := make(domain.CHRROM, 0x2000)
 	for i := range chr {
-		chr[i] = byte(i)
+		chr[i] = byte(i) ^ byte(i>>12)*0x80
 	}
 	rom := &domain.ROM{
 		Header: &domain.INESHeader{PRGROMSize: uint8(prgSize / 0x4000), CHRROMSize: 1},
@@ -260,7 +262,7 @@ func TestBusReadByCPUFromMemory(t *testing.T) {
 			name:    "when PRG-ROM is 32KB and read 0xC0FF, return PRG-ROM[0x40FF]",
 			prgSize: 0x8000,
 			addr:    0xC0FF,
-			want:    0xFF,
+			want:    0x7F,
 		},
 	}
 
@@ -300,9 +302,9 @@ func TestBusWriteByCPUToMemory(t *testing.T) {
 			wantErrMsg: "",
 		},
 		{
-			// 現状の振る舞い: 拡張 ROM の判定が 0x4000〜0x401F になっていて到達しないため、
+			// 現状の振る舞い（実機と異なる）: 拡張 ROM の判定が 0x4000〜0x401F になっていて到達しないため、
 			// 「cannot write EX ROM」ではなく範囲外のエラーになる
-			name:       "when write 0x4020 (EX ROM), return out of range error",
+			name:       "when write 0x4020 (EX ROM), return out of range error (known bug)",
 			addr:       0x4020,
 			wantErrMsg: "addr out of range; addr: 0x4020",
 		},
@@ -478,7 +480,7 @@ func TestBusReadByCPUFromPad(t *testing.T) {
 		want    []byte // ストローブ後に 10 回読んだ結果
 	}{
 		{
-			name:    "when A of pad1 is pressed, return 1 at 1st read and 0 after 8 reads",
+			name:    "when A of pad1 is pressed, return 1 at 1st read and 0 after 8 reads (known bug)",
 			addr:    0x4016,
 			pressed: domain.ButtonTypeA,
 			want:    []byte{1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -540,13 +542,8 @@ func TestBusReadByCPUFromPad(t *testing.T) {
 }
 
 func TestBusPadStrobe(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	mPad := mock_domain.NewMockPad(ctrl)
-	mPad.EXPECT().IsPressed(domain.ButtonTypeA).Return(true).AnyTimes()
-	mPad.EXPECT().IsPressed(gomock.Not(domain.ButtonTypeA)).Return(false).AnyTimes()
-
+	// 現状の振る舞い（実機と異なる）: 1 を書いてから 0 を書いたときだけカウンタを戻す。
+	// 実機では 1 を書いている間は常に A を返し続け、0 を書いた時点から順に読める
 	tests := []struct {
 		name   string
 		writes []byte // 1回読んだあとに 0x4016 へ書く値
@@ -563,7 +560,7 @@ func TestBusPadStrobe(t *testing.T) {
 			want:   0,
 		},
 		{
-			name:   "when write only 0x01, not reset read count and return B",
+			name:   "when write only 0x01, not reset read count and return B (known bug)",
 			writes: []byte{0x01},
 			want:   0,
 		},
@@ -571,6 +568,12 @@ func TestBusPadStrobe(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			mPad := mock_domain.NewMockPad(ctrl)
+			mPad.EXPECT().IsPressed(domain.ButtonTypeA).Return(true).AnyTimes()
+			mPad.EXPECT().IsPressed(gomock.Not(domain.ButtonTypeA)).Return(false).AnyTimes()
 			b, _ := newTestBus(0x4000, nil, nil, mPad, nil)
 			// 1回目の読み出し（A）でカウンタを進めておく
 			if _, err := b.ReadByCPU(0x4016); err != nil {
@@ -593,15 +596,18 @@ func TestBusPadStrobe(t *testing.T) {
 	}
 }
 
-func TestBusReadByRecorder(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	// PPU レジスタを読んでも PPU を呼ばない（呼ぶと gomock が失敗にする）
+// newRecorderTestBus は TestBusReadByRecorder 用の Bus を返す。
+// PPU には期待する呼び出しを設定しないので、PPU が呼ばれると gomock が失敗にする。
+// パッド1は A だけが押されている（A 以外を問い合わせても gomock が失敗にする）。
+func newRecorderTestBus(ctrl *gomock.Controller) *Bus {
 	mPPU := mock_domain.NewMockPPU(ctrl)
 	mPad := mock_domain.NewMockPad(ctrl)
 	mPad.EXPECT().IsPressed(domain.ButtonTypeA).Return(true).AnyTimes()
+	b, _ := newTestBus(0x4000, mPPU, nil, mPad, nil)
+	return b
+}
 
+func TestBusReadByRecorder(t *testing.T) {
 	tests := []struct {
 		name string
 		addr domain.Address
@@ -626,7 +632,10 @@ func TestBusReadByRecorder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b, _ := newTestBus(0x4000, mPPU, nil, mPad, nil)
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			b := newRecorderTestBus(ctrl)
 			got, err := b.ReadByRecorder(tt.addr)
 			if err != nil {
 				t.Fatalf("failed to read\nerr: %v", err)
@@ -638,7 +647,10 @@ func TestBusReadByRecorder(t *testing.T) {
 	}
 
 	t.Run("when read 0x4016 (pad1) twice, not advance read count", func(t *testing.T) {
-		b, _ := newTestBus(0x4000, mPPU, nil, mPad, nil)
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		b := newRecorderTestBus(ctrl)
 		for i := 0; i < 2; i++ {
 			got, err := b.ReadByRecorder(0x4016)
 			if err != nil {
@@ -667,7 +679,7 @@ func TestBusReadByPPU(t *testing.T) {
 		{
 			name: "when read 0x1FFF (pattern table 1), return CHR-ROM[0x1FFF]",
 			addr: 0x1FFF,
-			want: 0xFF,
+			want: 0x7F,
 		},
 		{
 			name:  "when read 0x2001 (name table 0), return NameTable0[1]",
@@ -682,8 +694,9 @@ func TestBusReadByPPU(t *testing.T) {
 			want:  0xA1,
 		},
 		{
-			// 現状の振る舞い: ミラーリングに対応しておらず、ネームテーブル4面を独立に持つ
-			name:  "when read 0x2401 (name table 1), return NameTable1[1]",
+			// 現状の振る舞い（実機と異なる）: ミラーリングに対応しておらず、ネームテーブル4面を独立に持つ。
+			// 実機（NROM）では水平・垂直ミラーリングで 0x2400 は 0x2000 か 0x2800 と同じ場所になる
+			name:  "when read 0x2401 (name table 1), return NameTable1[1] (known bug)",
 			setup: func(v *domain.VRAM) { v.NameTable1[1] = 0xA2 },
 			addr:  0x2401,
 			want:  0xA2,

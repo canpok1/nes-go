@@ -22,7 +22,7 @@ ROM は手元で用意する。市販ゲームの ROM はリポジトリに入�
 
 コードを読んで見つかっているもの。直すときは、先にこの挙動を再現するテストを書く。
 
-Bus（`pkg/impl/bus_test.go`）・PPU レジスタ（`pkg/impl/ppu2_test.go`、`pkg/impl/component/ppuregisters_test.go`）・iNES の解析（`pkg/domain/rom_test.go`）には、下の課題の多くを現状の振る舞いのまま期待値にしたテストがある（ケース名に `known bug`、またはコメントに「現状の振る舞い（実機と異なる）」と書いてある）。直したら、そのケースの期待値を実機の振る舞いに書き換える。
+Bus（`pkg/impl/bus_test.go`）・PPU レジスタ（`pkg/impl/ppu2_test.go`、`pkg/impl/component/ppuregisters_test.go`）・iNES の解析（`pkg/domain/rom_test.go`）には、下の課題の多くを現状の振る舞いのまま期待値にしたテストがある（ケース名に `known bug`、またはコメントに「現状の振る舞い（実機と異なる）」と書いてある）。テストがある課題は、新しくテストを書く代わりにそのケースの期待値を実機の振る舞いに書き換え、落ちることを確かめてから直す。
 
 ### 未実装
 
@@ -40,6 +40,8 @@ Bus（`pkg/impl/bus_test.go`）・PPU レジスタ（`pkg/impl/ppu2_test.go`、`
 - `pkg/impl/component/ppuregisters.go` の `PPUCtrl.UpdateAll` がビット 2 を `SpriteTileSelect` にも使っている（スプライトサイズは実機ではビット 5）。ビット 5・6 は保持しない
 - `$2002`（PPUSTATUS）を読むと内部レジスタ w はクリアされるが、PPUDATA が使う `PPUAddr` の書き込み回数はクリアされない
 - `$2004`（OAMDATA）の読み出しは OAM を読まず、常に 0 を返す
+- `pkg/impl/ppu2.go` の `ReadRegisters` / `WriteRegisters` のアドレス範囲チェックが `addr < 0x2000 && addr > 0x3FFF` で常に偽。範囲外のアドレスも `addr % 8` で畳まれる
+- `pkg/domain/rom.go` の `parseROM` は、本体がヘッダのサイズより短くてもエラーにせず panic する
 - `pkg/impl/cpu.go` に、I フラグと B フラグがともに 0 なら毎命令 IRQ を起こす分岐がある（IRQ 線の概念が無い）。NMI のサイクル数が 0
 - スーパーマリオを動かすと `$8EBB` の `STA $2007` でクラッシュする。PPUADDR を 14 ビットでマスクせずに `WriteByPPU` へ渡しているため。直すときは、PPUDATA のアクセスに PPU 内部レジスタ v（`& 0x3FFF`）を使って `PPUAddr` との重複をなくし、PPUDATA 読み出しのバッファも足す方針
 

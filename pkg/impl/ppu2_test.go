@@ -182,6 +182,14 @@ func TestPPU2ReadRegisters(t *testing.T) {
 			wantReads: []byte{0x80},
 		},
 		{
+			// 現状の振る舞い（実機と異なる）: アドレスの範囲チェックの条件が && で常に偽のため、
+			// 0x2000〜0x3FFF の外のアドレスもエラーにせず addr % 8 で畳む
+			name:      "when read 0x0002 (out of range), treat it as PPUSTATUS (known bug)",
+			setup:     func(p *PPU2) { p.registers.PPUStatus.VBlankHasStarted = true },
+			ops:       []ppuRegisterOp{readOp(0x0002)},
+			wantReads: []byte{0x80},
+		},
+		{
 			// 現状の振る舞い（実機と異なる）: PPUCTRL は書き込み専用だが、読むと保持している値を返す。
 			// UpdateAll はビット 0〜1（ネームテーブル）・5（スプライトサイズ）・6 を保持せず、
 			// SpriteTileSelect をビット 2 として扱うため、0xFF を書くと 0x9C が返る

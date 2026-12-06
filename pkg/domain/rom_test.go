@@ -243,7 +243,7 @@ func makeINESROM(prgSize, chrSize uint8, flags []byte, bodySize int) []byte {
 }
 
 func TestParseROM(t *testing.T) {
-	// 現状の振る舞い: ヘッダは PRG / CHR のサイズだけを読む。flags6 以降（ミラーリング・マッパー番号・
+	// 現状の振る舞い（実機と異なる）: ヘッダは PRG / CHR のサイズだけを読む。flags6 以降（ミラーリング・マッパー番号・
 	// トレーナーの有無など）は読まずに捨て、CHR-ROM のサイズが 0（CHR-RAM）でもそのまま空の CHR-ROM にする
 	tests := []struct {
 		name       string
@@ -267,14 +267,14 @@ func TestParseROM(t *testing.T) {
 			wantCHRLen: 0x2000,
 		},
 		{
-			name:       "when CHR is 0 (CHR-RAM), return empty CHR-ROM",
+			name:       "when CHR is 0 (CHR-RAM), return empty CHR-ROM (known bug)",
 			rom:        makeINESROM(1, 0, nil, 0x4000),
 			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 0},
 			wantPRGLen: 0x4000,
 			wantCHRLen: 0,
 		},
 		{
-			name:       "when flags6 has vertical mirroring and mapper 1, ignore them",
+			name:       "when flags6 has vertical mirroring and mapper 1, ignore them (known bug)",
 			rom:        makeINESROM(1, 1, []byte{0x11}, 0x4000+0x2000),
 			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1},
 			wantPRGLen: 0x4000,
@@ -322,19 +322,20 @@ func TestParseROM(t *testing.T) {
 }
 
 func TestParseROMWithShortBody(t *testing.T) {
-	// 現状の振る舞い: ヘッダのサイズより本体が短くてもエラーを返さず、スライスの範囲外で panic する
+	// 現状の振る舞い（実機と異なる）: ヘッダのサイズより本体が短くてもエラーを返さず、スライスの範囲外で panic する
+	// （壊れた ROM はエラーにするのが望ましい）
 	tests := []struct {
 		name      string
 		rom       []byte
 		wantPanic bool
 	}{
 		{
-			name:      "when PRG-ROM is shorter than header says, panic",
+			name:      "when PRG-ROM is shorter than header says, panic (known bug)",
 			rom:       makeINESROM(2, 1, nil, 0x4000),
 			wantPanic: true,
 		},
 		{
-			name:      "when CHR-ROM is shorter than header says, panic",
+			name:      "when CHR-ROM is shorter than header says, panic (known bug)",
 			rom:       makeINESROM(1, 1, nil, 0x4000+0x1000),
 			wantPanic: true,
 		},
@@ -426,34 +427,42 @@ func TestFetchROMError(t *testing.T) {
 }
 
 func TestCHRROMGetTilePattern(t *testing.T) {
+	// 各バイトにタイル番号（下位8ビット）を入れ、パターンテーブル1（0x1000〜）は最上位ビットを反転する。
+	// 返る16バイトがすべて want なら、正しいタイルを切り出せている
 	chr := make(CHRROM, 0x2000)
 	for i := range chr {
-		chr[i] = byte(i >> 4) // タイル番号（下位8ビット）で埋める
+		chr[i] = byte(i>>4) ^ byte(i>>12)*0x80
 	}
 
 	tests := []struct {
 		name          string
 		patternTblIdx uint8
 		no            uint8
-		wantFirst     byte // 返るタイルの先頭バイト
+		want          byte
 	}{
 		{
 			name:          "when pattern table is 0 and no is 0, return CHR-ROM[0x0000:0x0010]",
 			patternTblIdx: 0,
 			no:            0,
-			wantFirst:     0x00,
+			want:          0x00,
 		},
 		{
 			name:          "when pattern table is 0 and no is 0xFF, return CHR-ROM[0x0FF0:0x1000]",
 			patternTblIdx: 0,
 			no:            0xFF,
-			wantFirst:     0xFF,
+			want:          0xFF,
 		},
 		{
 			name:          "when pattern table is 1 and no is 0x01, return CHR-ROM[0x1010:0x1020]",
 			patternTblIdx: 1,
 			no:            0x01,
-			wantFirst:     0x01,
+			want:          0x81,
+		},
+		{
+			name:          "when pattern table is 1 and no is 0xFF, return CHR-ROM[0x1FF0:0x2000]",
+			patternTblIdx: 1,
+			no:            0xFF,
+			want:          0x7F,
 		},
 	}
 
@@ -463,16 +472,11 @@ func TestCHRROMGetTilePattern(t *testing.T) {
 			if len(*got) != 0x10 {
 				t.Fatalf("wrong length\ngot : %#v\nwant: %#v", len(*got), 0x10)
 			}
-			begin := int(tt.no) * 0x10
-			if tt.patternTblIdx == 1 {
-				begin += 0x1000
-			}
-			want := TilePattern(chr[begin : begin+0x10])
-			if !reflect.DeepEqual(*got, want) {
-				t.Errorf("wrong tile pattern\ngot : %#v\nwant: %#v", *got, want)
-			}
-			if (*got)[0] != tt.wantFirst {
-				t.Errorf("wrong first byte\ngot : %#v\nwant: %#v", (*got)[0], tt.wantFirst)
+			for i, b := range *got {
+				if b != tt.want {
+					t.Errorf("wrong tile pattern\nindex: %#v\ngot : %#v\nwant: %#v", i, b, tt.want)
+					break
+				}
 			}
 		})
 	}
