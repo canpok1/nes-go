@@ -37,7 +37,7 @@ type APU struct {
 	sink    domain.AudioSink
 	sampler *component.APUSampler // sink が無いときは nil（サンプルを作らない）
 
-	cycles    uint64 // 電源投入から進めた CPU サイクル数（$4017 の書き込みの遅れの判定と、APU サイクルの区切りに使う）
+	cycles    uint64 // 電源投入から進めた CPU サイクル数（$4017 の書き込みの遅れの判定、APU サイクルの区切り、CPUCycles を通じて Bus の OAMDMA の get / put の判定に使う）
 	irqActive bool   // CPU へ出している IRQ の状態
 }
 

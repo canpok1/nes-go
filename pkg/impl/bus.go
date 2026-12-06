@@ -196,7 +196,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 		return nil
 	}
 
-	// 0x4014 OAMDMA。転送の間 CPU は止まる（停止 1 + 読み書き 256 回ずつ。奇数サイクルで書いたときの 1 サイクルの待ちは数えない）
+	// 0x4014 OAMDMA。転送の間 CPU は止まる（停止 1 +（そろえる 1）+ 読み書き 256 回ずつで 513 / 514。oamDMACycles）
 	if addr == 0x4014 {
 		if err := b.ppu.WriteRegisters(addr, data); err != nil {
 			return fmt.Errorf(": %w", err)

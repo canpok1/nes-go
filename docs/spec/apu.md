@@ -102,7 +102,7 @@ MI-- ----
 
 - 四分フレームはエンベロープと三角波の線形カウンタ、半フレームは長さカウンタとスイープを駆動する
 
-出典: [APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)、[APU#Frame Counter ($4017)](https://www.nesdev.org/wiki/APU#Frame_Counter_($4017))
+出典: [APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)、[APU#Frame Counter ($4017)](https://www.nesdev.org/wiki/APU#Frame_Counter_($4017))。get / put と 3 / 4 の対応は Wiki には書かれておらず、AccuracyCoin（`test/roms/accuracycoin/`、上流のソースのコメント）による。この対応で AccuracyCoin の Frame Counter 4-step・5-step が通る
 
 ## 長さカウンタ
 
