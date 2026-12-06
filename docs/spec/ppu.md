@@ -44,7 +44,7 @@ NTSC 版の PPU の要約。PPU は CPU とは別のアドレス空間（14 ビ�
 - PPUCTRL の V を 0 → 1 にしたとき、VBlank フラグが立っていれば **すぐに NMI が出る**
 - 書き込み専用のレジスタを読むと、オープンバス（PPU の I/O ラッチに残っている値）が返る。ラッチは PPU のどのポートへの書き込みでも、読めるポートの読み出しでも更新される
 - 描画中の OAMDATA への書き込みは OAM を変えず、OAMADDR がおかしな増え方をする。OAM は VBlank 中に OAMDMA で書くのがふつう
-- 可視ラインとプリレンダーラインの dot 257〜320 では、OAMADDR が 0 に設定される
+- 描画が有効（PPUMASK の bit 3 か bit 4 が 1）なとき、可視ラインとプリレンダーラインの dot 257〜320 では、OAMADDR が 0 に設定される
 
 出典: [PPU registers](https://www.nesdev.org/wiki/PPU_registers)
 
