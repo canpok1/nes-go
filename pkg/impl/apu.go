@@ -118,11 +118,10 @@ func (a *APU) WriteRegister(addr domain.Address, data byte) {
 		for i, l := range a.lengthCounters {
 			l.SetEnabled((data>>i)&0x01 == 0x01)
 		}
-		wasActive := a.dmc.IsActive()
 		a.dmc.SetEnabled((data & 0x10) == 0x10)
-		if !wasActive && a.dmc.IsActive() {
-			a.dmcLoadPending = true
-		}
+		// ロード DMA は、$4015 で有効にした時点でサンプルバッファが空で読むものがあるときだけ起きる
+		// （バッファが埋まっていれば、次の読み出しは空になってからのリロード DMA）
+		_, a.dmcLoadPending = a.dmc.NeedsFetch()
 		a.updateIRQ()
 	case 0x4017:
 		// APU は命令単位で進むので、いまの a.cycles は書き込んだ命令の頭のサイクル。
@@ -201,7 +200,8 @@ func (a *APU) FlushAudio() {
 	}
 }
 
-// DMC の DMA で CPU が止まるサイクル数（DMA のページ。OAM DMA と重なったときなどの細かい違いは扱わない）
+// DMC の DMA で CPU が止まるサイクル数（DMA のページ。OAM DMA と重なったときなどの細かい違いは扱わない）。
+// 実機のロード DMA は $4015 の書き込みから 2 APU サイクルほど後に起きるが、ここでは書き込んだ命令のあと最初に APU を進めたときに読む
 const (
 	dmcLoadDMACycles   = 3 // $4015 で始めた直後の読み出し
 	dmcReloadDMACycles = 4 // 再生中の読み出し
@@ -213,10 +213,10 @@ func (a *APU) fetchDMCSample() {
 	if !ok || a.bus == nil {
 		return
 	}
-	data, err := a.bus.ReadByCPU(domain.Address(addr))
+	data, err := a.bus.ReadByCPU(addr)
 	if err != nil {
 		// $8000〜$FFFF は ROM なので失敗しないはず。失敗しても音が乱れるだけなので、0 を渡して進める
-		log.Warn("failed to read DMC sample: addr=%#04x, err=%v", addr, err)
+		log.Warn("failed to read DMC sample, use 0 instead; addr: %#04x, err: %v", addr, err)
 		data = 0
 	}
 	a.dmc.Fill(data)

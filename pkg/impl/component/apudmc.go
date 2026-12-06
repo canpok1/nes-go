@@ -1,5 +1,7 @@
 package component
 
+import "nes-go/pkg/domain"
+
 // dmcRateTable ... DMC のタイマーの周期（NTSC、CPU サイクル）。docs/spec/apu.md の「DMC」
 var dmcRateTable = [16]uint16{
 	428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54,
@@ -15,11 +17,11 @@ type APUDMC struct {
 	timerPeriod uint16 // 出力レベルを変える間隔（CPU サイクル）
 	timerValue  uint16
 
-	sampleAddress uint16 // $4012 から決まる開始アドレス
-	sampleLength  uint16 // $4013 から決まるバイト数
+	sampleAddress domain.Address // $4012 から決まる開始アドレス
+	sampleLength  uint16         // $4013 から決まるバイト数
 
-	currentAddress uint16 // 次に読むアドレス
-	bytesRemaining uint16 // 残りのバイト数
+	currentAddress domain.Address // 次に読むアドレス
+	bytesRemaining uint16         // 残りのバイト数
 
 	sampleBuffer byte
 	bufferFilled bool
@@ -58,7 +60,7 @@ func (d *APUDMC) WriteOutputLevel(data byte) {
 
 // WriteSampleAddress ... $4012。開始アドレス = $C000 + A × 64
 func (d *APUDMC) WriteSampleAddress(data byte) {
-	d.sampleAddress = 0xC000 + uint16(data)*64
+	d.sampleAddress = 0xC000 + domain.Address(data)*64
 }
 
 // WriteSampleLength ... $4013。バイト数 = L × 16 + 1
@@ -86,7 +88,7 @@ func (d *APUDMC) restart() {
 }
 
 // NeedsFetch ... サンプルバッファが空で残りバイトがあるとき、次に読むアドレスと true を返す
-func (d *APUDMC) NeedsFetch() (uint16, bool) {
+func (d *APUDMC) NeedsFetch() (domain.Address, bool) {
 	if d.bufferFilled || d.bytesRemaining == 0 {
 		return 0, false
 	}

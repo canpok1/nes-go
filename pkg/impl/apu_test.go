@@ -1,6 +1,7 @@
 package impl
 
 import (
+	"errors"
 	"math"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/mock_domain"
@@ -791,6 +792,56 @@ func TestAPUDMC(t *testing.T) {
 			},
 			wantStatus: 0x00,
 		},
+		{
+			// $4010 で IRQ を無効にしても DMC の割り込みフラグが下り、IRQ を取り下げる
+			name: "when IRQ is disabled by $4010, clear DMC IRQ and release IRQ",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				mBus.EXPECT().ReadByCPU(gomock.Any()).Return(byte(0x00), nil).Times(1)
+				mBus.EXPECT().AddStallCycles(3).Times(1)
+				gomock.InOrder(
+					mBus.EXPECT().SendIRQ(true),
+					mBus.EXPECT().SendIRQ(false),
+				)
+				a.WriteRegister(0x4010, 0x8F)
+				a.WriteRegister(0x4013, 0x00)
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)
+				a.WriteRegister(0x4010, 0x0F)
+			},
+			wantStatus: 0x00,
+		},
+		{
+			// 最後のバイトがサンプルバッファに残っているうちに $4015 で始め直すと、その場では読まない。
+			// 次の読み出しはバッファが空になってからのリロード DMA なので 4 サイクル止める
+			name: "when DMC is restarted while sample buffer is filled, next read stalls 4 cycles",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				gomock.InOrder(
+					mBus.EXPECT().ReadByCPU(domain.Address(0xC000)).Return(byte(0x00), nil),
+					mBus.EXPECT().AddStallCycles(3),
+					mBus.EXPECT().ReadByCPU(domain.Address(0xC000)).Return(byte(0x00), nil),
+					mBus.EXPECT().AddStallCycles(4),
+				)
+				a.WriteRegister(0x4010, 0x0F)
+				a.WriteRegister(0x4013, 0x00) // 1 バイト
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)                      // 1 バイト目を読んで終わる（バッファには残っている）
+				a.WriteRegister(0x4015, 0x10) // 始め直す
+				a.Run(54 * 7)                 // 8 刻み目でバッファが空になり、読む（1 バイトなのでまた終わる）
+			},
+			wantStatus: 0x00,
+		},
+		{
+			// 読み出しに失敗しても止まらず、0 を渡して進める（CPU は止める）
+			name: "when bus read fails, fill 0 and continue",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				mBus.EXPECT().ReadByCPU(domain.Address(0xC000)).Return(byte(0x00), errors.New("read error")).Times(1)
+				mBus.EXPECT().AddStallCycles(3).Times(1)
+				a.WriteRegister(0x4013, 0x01)
+				a.WriteRegister(0x4015, 0x10)
+				a.Run(1)
+			},
+			wantStatus: 0x10,
+		},
 	}
 
 	for _, tt := range tests {
@@ -810,7 +861,7 @@ func TestAPUDMC(t *testing.T) {
 }
 
 func TestAPUDMCSound(t *testing.T) {
-	// $AA（1 と 0 が交互）を流すと出力レベルが ±2 で揺れ、$FF を流すと上がり続ける。出力の変化がミキサーへ届くことを、$4011 からの差で確かめる
+	// $FF を流すと出力レベルが +2 ずつ上がり、$00 を流すと -2 ずつ下がる。出力の変化がミキサーへ届くことを確かめる
 	tests := []struct {
 		name   string
 		sample byte

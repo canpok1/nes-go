@@ -16,8 +16,8 @@ type dmcMemory struct {
 // fetch は DMC が読みたがっていれば読んで渡す
 func (m *dmcMemory) fetch(d *component.APUDMC) {
 	if addr, ok := d.NeedsFetch(); ok {
-		m.reads = append(m.reads, addr)
-		d.Fill(m.data[addr])
+		m.reads = append(m.reads, uint16(addr))
+		d.Fill(m.data[uint16(addr)])
 	}
 }
 
