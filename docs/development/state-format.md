@@ -1,6 +1,6 @@
 # 状態のファイルの形式（ステートセーブ）
 
-エミュレータの状態（CPU・PPU・APU・RAM など）を保存したファイルの形式。`cmd/nes-headless -save-state` が書き、`-load-state` が読む。
+エミュレータの状態（CPU・PPU・APU・RAM など）を保存したファイルの形式。`cmd/nes-headless -save-state` とウィンドウ版・ブラウザ版のメニューの「状態を保存する」が書き、`-load-state` とメニューの読み込みが読む。
 実装は `pkg/domain/state.go`（ファイル全体と `nes`）、`pkg/impl/state.go`（`cpu`・`ppu`・`apu`・`bus`）、`pkg/impl/component/state.go`（部品）。
 
 ## 方針

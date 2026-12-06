@@ -75,7 +75,7 @@ func TestBrowserLauncherMainMenu(t *testing.T) {
 		{
 			name:      "when rom is running, show script file and recent roms instead of folders and quit",
 			drop:      []launcher.File{{Name: "a.nes", Data: []byte("rom")}},
-			wantItems: []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトのファイルを選んで再生する...", "最近使った ROM", "ROM ファイルを選んで開く..."},
+			wantItems: []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトのファイルを選んで再生する...", "状態を保存する", "状態のファイルを選んで読み込む...", "最近使った ROM", "ROM ファイルを選んで開く..."},
 		},
 	}
 	for _, tt := range tests {

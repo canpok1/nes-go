@@ -30,7 +30,7 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
                       メニューの操作に直す。touch_draw.go がコントローラーを描く。一度でも画面を触るか、指で操作する端末のブラウザ版で有効になる
   font.go             メニューの文字のフォント（fonts/ を go:embed で埋め込む）の読み込みと、描いた幅での文字列の切り詰め
   fonts/mplus1p/      同梱フォント M PLUS 1p（SIL Open Font License 1.1。入手元とライセンス文も置く）
-  browser_js.go       ブラウザ版だけ。localStorage（launcher.Storage の実装）と、ページのファイルを選ぶ画面から届くファイルの受け取り、指で操作する端末かの判定（IsTouchDevice）
+  browser_js.go       ブラウザ版だけ。localStorage（launcher.Storage の実装）と、ページのファイルを選ぶ画面から届くファイルの受け取り、ファイルのダウンロード（SaveFile）、指で操作する端末かの判定（IsTouchDevice）
   audio_js.go・audio_other.go  音のリングバッファの上限（ブラウザとデスクトップで違う）
 pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
                       ブラウザ版（BrowserOptions）では ROM を中身で受け取り、設定と最近使った ROM の中身を Storage に置く。
@@ -89,7 +89,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
 | `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`（`ScriptPad`・`PlaybackPad`）・`AudioSink`（`WAVSink`・`VideoWriter`））と入力スクリプトの解析。`PlaybackPad` は手で操作するパッドを包んで入力スクリプトの再生と切り替える（キーボードは包んだパッドが読む）。`VideoWriter` だけは PATH 上の ffmpeg を子プロセスで動かし、一時ファイルを作る。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
-| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、設定ファイル。ブラウザ版の設定（`BrowserOptions`）と、設定・ROM の中身の置き場所の interface（`Storage`）。描き方とキーの割り当ては `pkg/frontend`（`app.go`・`font.go`）が持つ |
+| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、状態のファイルの保存・読み込みの指示（state.go）、設定ファイル。ブラウザ版の設定（`BrowserOptions`）と、設定・ROM の中身の置き場所の interface（`Storage`）。描き方とキーの割り当ては `pkg/frontend`（`app.go`・`font.go`）が持つ |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
@@ -98,6 +98,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
     - ROM を開くたびに（メニューで選ぶ・ドラッグ&ドロップ・電源を入れ直す）、`Launcher` は動いている NES を止めてから、`MachineFactory` で新しい `domain.NES` を作って `Setup` し、goroutine で `Run1Cycle` を回す。`AudioSink`（audio.Context はプロセスに1つ）と `Pad` は使い回す
     - メニューを開いているあいだは、`Launcher` が `Renderer` を包んだもの（`gatedRenderer`）が、フレームを渡したあとで待つので NES が一時停止する。止めるときは待っている `Render` がエラーを返し、goroutine が終わる。`Run1Cycle` のエラーや panic は goroutine の中で受け止め、メニューにメッセージを出す
     - 1P のパッドは `headless.PlaybackPad` で包んで渡す。メニューで入力スクリプトを選ぶと、次のフレームの区切り（`Pad.Load`）からスクリプトの入力を返し、最後まで再生すると手の操作に戻る（フレームの途中で入力の出どころを変えないため、`Play`・`Stop` は次の `Load` で切り替える）。「電源を入れたところから」は ROM を開き直してから最初のフレームで再生を始めるので、`cmd/nes-headless -input` と同じ入力になる。「いまから」はゲームの続きの次のフレームから始める
+    - 状態の保存・読み込み（`Launcher.SaveState`・`LoadState`）は、メニューを開いて NES が一時停止しているあいだに、NES の goroutine で行う（`session.runPaused`）。NES は `gatedRenderer.Render` の中、つまりフレームを描き終えたところで待っているので、`NES.SaveState`・`LoadState` を呼べる。読み込んだら `PlaybackPad` の `Play`（入力スクリプトを選んだとき）か `Stop` を頼み、メニューを閉じる。再開した最初の `Pad.Load` から効くので、`cmd/nes-headless -load-state` と同じ入力になる。デスクトップでは ROM と同じフォルダに `ROM の名前-日時.json` で書き、ブラウザでは `BrowserOptions.SaveFile`（ページの `nesgoSaveFile` によるダウンロード）に渡す
     - `NES.Run`（goroutine で `Run1Cycle` を回し、メインの goroutine で `Renderer.Run` を呼ぶ）は `cmd/nes-go` では使わない
     - 設定の置き場所と ROM の開き方は `setupPlatform`（`platform_other.go`・`platform_js.go`）が決める。ブラウザ版（`GOOS=js`）は `launcher.BrowserOptions` を渡し、ROM をパスではなく中身で受け取って（ドラッグ&ドロップ・ファイルを選ぶ画面 → `Launcher.DropFiles`）、`NES.SetupROM` で開く。設定と最近使った ROM の中身は localStorage に置く
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ

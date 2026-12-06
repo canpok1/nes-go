@@ -67,7 +67,7 @@ python3 -m http.server -d build/web 8000   # http://localhost:8000/ を開く（
 | ファイル | 内容 |
 |---|---|
 | `web/index.html` | 説明・キー操作・「ROM ファイルを開く」ボタンのあるページ。エミュレータは iframe（`game.html`）で読み込む。`__VERSION__` を `make web` が `WEB_VERSION` に置き換える |
-| `web/game.html` | WebAssembly を動かすページ。ファイルを選ぶ画面（`nesgoPickFile`）と、選んだファイルを Go へ渡す処理（`nesgoReceiveFile`）を持つ |
+| `web/game.html` | WebAssembly を動かすページ。ファイルを選ぶ画面（`nesgoPickFile`）と、選んだファイルを Go へ渡す処理（`nesgoReceiveFile`）、Go が作ったファイル（状態のファイル）をダウンロードさせる処理（`nesgoSaveFile`）を持つ |
 | `wasm_exec.js` | Go に付いてくる WebAssembly の起動用スクリプト。`make web` が `$(go env GOROOT)/lib/wasm/` から写す |
 
 デスクトップ版との違いは `cmd/nes-go/platform_js.go`・`pkg/frontend/*_js.go`・`launcher.BrowserOptions` にまとめてある。
