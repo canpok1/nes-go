@@ -59,6 +59,8 @@ go run ./cmd/nes-go [ROMファイルのパス]
 
 # 画面を出さずに動かし、入力スクリプトどおりに押して PNG を保存する（docs/development/contributing.md の「実 ROM での動作確認」）
 go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
+# 動かした様子を画面と音の入った MP4 で保存する（ffmpeg が必要）
+go run ./cmd/nes-headless -input <入力スクリプト> -video /tmp/play.mp4 <ROMファイルのパス>
 
 # テスト（Linux では GL/X11 の開発ライブラリが必要。CI と同じ手順は .github/workflows/test.yml）
 go test ./...
