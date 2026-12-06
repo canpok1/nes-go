@@ -119,6 +119,33 @@ NV1B DIZC
 
 公式に定義されていないオペコードにも、決まった動きをするものがある（LAX・SAX・DCP・ISC・SLO・RLA・SRE・RRA、複数バイトの NOP など）。nestest はこれらも確かめる。市販のゲームはほとんど使わない。
 
+即値の非公式命令（どれも 2 サイクル）:
+
+| 命令 | オペコード | 動き |
+|---|---|---|
+| ANC #i | `$0B`・`$2B` | AND #i。N と Z を立て、C に N（結果の bit 7）を入れる |
+| ALR #i | `$4B` | AND #i のあと LSR A |
+| ARR #i | `$6B` | AND #i のあと ROR A。N・Z は通常どおり、C は結果の bit 6、V は bit 6 XOR bit 5 |
+| AXS #i | `$CB` | X = (A AND X) - #i（ボローを使わない）。N・Z・C を CMP と同じように更新する |
+| XAA #i（ANE） | `$8B` | A = (A OR 定数) AND X AND #i。定数は CPU の個体で変わる（不安定） |
+| LAX #i（LXA） | `$AB` | A = X = (A OR 定数) AND #i。定数は CPU の個体で変わる（不安定） |
+
+上位バイト + 1 と AND して書く命令（不安定。DMC の DMA で割り込まれると AND が抜ける）:
+
+| 命令 | オペコード | サイクル | 書く値 |
+|---|---|---|---|
+| AHX（SHA） | `$93` (d),Y・`$9F` a,Y | 6・5 | A AND X AND (H + 1) |
+| SHX | `$9E` a,Y | 5 | X AND (H + 1) |
+| SHY | `$9C` a,X | 5 | Y AND (H + 1) |
+| TAS（SHS） | `$9B` a,Y | 5 | S = A AND X にしてから、A AND X AND (H + 1) |
+
+H はオペランドのアドレスの上位バイト。インデックスを足してページをまたぐと、書き込み先の上位バイトが書く値に置き換わる。
+
+- LAS a,Y（`$BB`、4 サイクル、ページをまたぐと +1）: A = X = S = M AND S。N・Z を更新する
+- STP（JAM、`$02`・`$12` など 12 個）: CPU が止まり、リセットまで動かない
+
+出典: [Programming with unofficial opcodes](https://www.nesdev.org/wiki/Programming_with_unofficial_opcodes)、[6502 "Illegal" Opcodes Demystified](https://www.masswerk.at/nowgobang/2021/6502-illegal-opcodes)
+
 出典: [CPU unofficial opcodes](https://www.nesdev.org/wiki/CPU_unofficial_opcodes)
 
 ## 実装メモ
