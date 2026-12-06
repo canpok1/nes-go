@@ -1,6 +1,7 @@
 package impl
 
 import (
+	"math"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/mock_domain"
 	"testing"
@@ -328,5 +329,119 @@ func mustWrite(t *testing.T, b *Bus, addr domain.Address, data byte) {
 	t.Helper()
 	if err := b.WriteByCPU(addr, data); err != nil {
 		t.Fatalf("failed to write\nerr: %v", err)
+	}
+}
+
+// testAudioSink は APU から受け取ったサンプルを溜める
+type testAudioSink struct {
+	sampleRate int
+	samples    []float32
+	writes     int
+}
+
+func (s *testAudioSink) SampleRate() int {
+	return s.sampleRate
+}
+
+func (s *testAudioSink) Write(samples []float32) {
+	s.samples = append(s.samples, samples...)
+	s.writes++
+}
+
+func TestAPUPulseSound(t *testing.T) {
+	tests := []struct {
+		name     string
+		writes   []apuWrite
+		wantFreq int     // 1 秒間に 0 を上向きにまたぐ回数（0 なら無音を期待する）
+		wantPeak float32 // サンプルの絶対値の最大がこれ以上（無音のときはこれ未満）
+	}{
+		{
+			// 周期 t = 253 なら 1,789,773 ÷ (16 × 254) ≒ 440 Hz
+			name: "when pulse 1 plays timer 253 with duty 50% and volume 15, output about 440 Hz",
+			writes: []apuWrite{
+				{0x4015, 0x01},
+				{0x4000, 0xBF},
+				{0x4002, 253},
+				{0x4003, 0x08},
+			},
+			wantFreq: 440,
+			wantPeak: 0.05,
+		},
+		{
+			// 矩形波 2 も同じ式。t = 126 なら 1,789,773 ÷ (16 × 127) ≒ 881 Hz
+			name: "when pulse 2 plays timer 126, output about 881 Hz",
+			writes: []apuWrite{
+				{0x4015, 0x02},
+				{0x4004, 0xBF},
+				{0x4006, 126},
+				{0x4007, 0x08},
+			},
+			wantFreq: 881,
+			wantPeak: 0.05,
+		},
+		{
+			// $4015 で有効にしていないチャンネルは鳴らない
+			name: "when pulse 1 is not enabled, output silence",
+			writes: []apuWrite{
+				{0x4000, 0xBF},
+				{0x4002, 253},
+				{0x4003, 0x08},
+			},
+			wantFreq: 0,
+			wantPeak: 0.001,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := &testAudioSink{sampleRate: 48000}
+			a := NewAPU()
+			a.SetAudioSink(sink)
+			for _, w := range tt.writes {
+				a.WriteRegister(w.addr, w.data)
+			}
+			// 命令単位で進むのに近づけるため、少しずつ進める
+			for c := 0.0; c < cpuClockHz; c += 4 {
+				a.Run(4)
+			}
+
+			if len(sink.samples) < 47000 {
+				t.Fatalf("wrong number of samples\ngot : %v\nwant: about 48000", len(sink.samples))
+			}
+			if sink.writes < 2 {
+				t.Errorf("wrong number of writes\ngot : %v\nwant: more than 1 (samples are passed in chunks)", sink.writes)
+			}
+
+			// フィルタが落ち着くまでの最初の 0.1 秒は見ない
+			samples := sink.samples[4800:]
+			var peak float32
+			crossings := 0
+			for i, v := range samples {
+				if v > peak {
+					peak = v
+				}
+				if -v > peak {
+					peak = -v
+				}
+				if i > 0 && samples[i-1] < 0 && v >= 0 {
+					crossings++
+				}
+			}
+			// 見たサンプルの長さ（秒）で割って 1 秒あたりに直す。512 サンプルに満たない最後の端数は Sink へ渡っていない
+			freq := int(math.Round(float64(crossings) / (float64(len(samples)) / float64(sink.sampleRate))))
+
+			if tt.wantFreq == 0 {
+				if peak >= tt.wantPeak {
+					t.Errorf("wrong peak\ngot : %v\nwant: less than %v", peak, tt.wantPeak)
+				}
+				return
+			}
+			if peak < tt.wantPeak {
+				t.Errorf("wrong peak\ngot : %v\nwant: at least %v", peak, tt.wantPeak)
+			}
+			if freq < tt.wantFreq-3 || freq > tt.wantFreq+3 {
+				t.Errorf("wrong frequency\ngot : %v Hz\nwant: %v Hz", freq, tt.wantFreq)
+			}
+		})
 	}
 }

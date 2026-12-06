@@ -1,4 +1,4 @@
-// nes-headless は画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して、指定したフレームの画面を PNG で保存する。
+// nes-headless は画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して、指定したフレームの画面を PNG で、音を WAV で保存する。
 // 実 ROM での動作確認（CI や Xvfb の無い環境を含む）に使う
 package main
 
@@ -18,6 +18,9 @@ import (
 	"time"
 )
 
+// wavSampleRate ... -wav で保存する WAV のサンプルレート
+const wavSampleRate = 48000
+
 func main() {
 	if err := run(); err != nil {
 		log.Warn("%v", err)
@@ -33,6 +36,7 @@ func run() error {
 	out := flag.String("out", ".", "PNG の保存先ディレクトリ")
 	watch := flag.String("watch", "", "PNG を保存するときに値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	cpuprofile := flag.String("cpuprofile", "", "CPU プロファイルの出力先（性能の調査用）")
+	wav := flag.String("wav", "", "音を WAV（48 kHz・16 ビット・モノラル）で保存するパス（省略すると音のサンプルを作らない）")
 	flag.Parse()
 
 	if *cpuprofile != "" {
@@ -105,6 +109,11 @@ func run() error {
 		return nil
 	})
 
+	var wavSink *headless.WAVSink
+	if *wav != "" {
+		wavSink = headless.NewWAVSink(wavSampleRate)
+	}
+
 	nes := domain.NES{
 		Bus:      bus,
 		CPU:      impl.NewCPU(nil),
@@ -114,6 +123,9 @@ func run() error {
 		Pad2:     headless.NewScriptPad(nil),
 		Renderer: renderer,
 		Recorder: &domain.Recorder{},
+	}
+	if wavSink != nil {
+		nes.AudioSink = wavSink
 	}
 	if err := nes.Setup(romPath); err != nil {
 		return fmt.Errorf("failed to setup: %w", err)
@@ -127,6 +139,13 @@ func run() error {
 	}
 	elapsed := time.Since(start)
 	log.Info("%v frames in %v (%.1f fps)", *frames, elapsed, float64(*frames)/elapsed.Seconds())
+
+	if wavSink != nil {
+		if err := wavSink.SaveWAV(*wav); err != nil {
+			return fmt.Errorf("failed to save wav: %w", err)
+		}
+		log.Info("wav: %v (%v samples)", *wav, len(wavSink.Samples()))
+	}
 	return nil
 }
 
