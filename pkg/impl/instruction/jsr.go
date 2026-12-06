@@ -1,10 +1,9 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // JSR ...
@@ -34,7 +33,7 @@ func (c *JSR) Execute(op []byte) (cycle int, err error) {
 
 	var addr domain.Address
 	if addr, _, err = c.makeAddress(op); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 
@@ -42,11 +41,11 @@ func (c *JSR) Execute(op []byte) (cycle int, err error) {
 	pc := c.registers.PC - 1
 
 	if err = c.pushStack(byte((pc & 0xFF00) >> 8)); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	if err = c.pushStack(byte(pc & 0x00FF)); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	c.registers.PC = uint16(addr)

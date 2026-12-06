@@ -1,9 +1,8 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // PHP ...
@@ -37,7 +36,7 @@ func (c *PHP) Execute(op []byte) (cycle int, err error) {
 	p = (p & 0xEF) | 0x10
 
 	if err = c.pushStack(p); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	return

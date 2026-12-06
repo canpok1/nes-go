@@ -1,9 +1,8 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // PHA ...
@@ -32,7 +31,7 @@ func (c *PHA) Execute(op []byte) (cycle int, err error) {
 	}()
 
 	if err = c.pushStack(c.registers.A); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	return

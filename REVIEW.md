@@ -19,7 +19,7 @@ nes-go（Go で書いた NES エミュレータ）の変更をレビューする
 
 coding-rule-reviewer エージェントが見る。根拠は docs/development/coding-rules.md と docs/development/architecture.md。
 
-- エラー：下位のエラーを `xerrors.Errorf(": %w", err)` で包んで返しているか。新しいエラーのメッセージは英語で `failed to <動詞>, <理由>; <名前>: <値>` の形か
+- エラー：下位のエラーを `fmt.Errorf` の `%w` で包んで返しているか（`golang.org/x/xerrors` は使わない）。新しいエラーのメッセージは英語で `failed to <動詞>, <理由>; <名前>: <値>` の形か
 - CPU 命令：命令を足したとき、4か所（pkg/domain/consts.go の `Mnemonic` と `OpcodeProps`、pkg/impl/instruction/ の命令ファイル、instruction.go の `Factory.Make`）がそろっているか。`Execute` で `recorder` の `Mnemonic`・`Documented`・`AddressingMode`・`Data` を設定しているか。サイクル数の追加分（ページをまたぐとき・分岐するとき）を `Execute` で足しているか
 - PPU：修正を使われていない pkg/impl/ppu.go ではなく ppu2.go に入れているか
 - 置き場所：pkg/domain に実装の詳細を入れていないか。pkg/impl/component に impl の外で使うものを入れていないか。新しいパッケージの依存の向きが architecture.md と .golangci.yml の depguard にそろっているか

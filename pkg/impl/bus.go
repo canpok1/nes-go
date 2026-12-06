@@ -1,10 +1,9 @@
 package impl
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // Bus ...
@@ -83,11 +82,11 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 	}()
 
 	if b == nil {
-		err = xerrors.Errorf("bus is nil")
+		err = fmt.Errorf("bus is nil")
 		return data, err
 	}
 	if !b.setupped {
-		err = xerrors.Errorf("bus setup is not completed")
+		err = fmt.Errorf("bus setup is not completed")
 		return data, err
 	}
 
@@ -123,7 +122,7 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 	if addr >= 0x2000 && addr <= 0x2007 {
 		target = "PPU Register"
 		if data, err = b.ppu.ReadRegisters(addr); err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 		}
 		return data, err
 	}
@@ -132,7 +131,7 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 	if addr >= 0x2008 && addr <= 0x3FFF {
 		target = "PPU Register Mirror"
 		if data, err = b.ppu.ReadRegisters(addr); err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 		}
 		return data, err
 	}
@@ -244,7 +243,7 @@ func (b *Bus) ReadByCPU(addr domain.Address) (byte, error) {
 		return data, err
 	}
 
-	return 0, xerrors.Errorf("addr out of range; addr: %#v", addr)
+	return 0, fmt.Errorf("addr out of range; addr: %#v", addr)
 }
 
 // WriteByCPU ...
@@ -261,11 +260,11 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 	}()
 
 	if b == nil {
-		err = xerrors.Errorf("bus is nil")
+		err = fmt.Errorf("bus is nil")
 		return err
 	}
 	if !b.setupped {
-		err = xerrors.Errorf("bus setup is not completed")
+		err = fmt.Errorf("bus setup is not completed")
 		return err
 	}
 
@@ -289,7 +288,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 		target = "PPU Register"
 		err = b.ppu.WriteRegisters(addr, data)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 		}
 		return err
 	}
@@ -299,7 +298,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 		target = "PPU Register Mirror"
 		err = b.ppu.WriteRegisters(addr, data)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 		}
 		return err
 	}
@@ -309,7 +308,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 		target = "OAMDMA"
 		err = b.ppu.WriteRegisters(addr, data)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 		}
 		return err
 	}
@@ -341,7 +340,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 
 	// 0x4020～0x5FFF	0x1FE0	拡張ROM
 	if addr >= 0x4000 && addr <= 0x401F {
-		return xerrors.Errorf("cannot write EX ROM; addr: %#v", addr)
+		return fmt.Errorf("cannot write EX ROM; addr: %#v", addr)
 	}
 
 	// 0x6000～0x7FFF	0x2000	拡張RAM
@@ -354,10 +353,10 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 	// 0x8000～0xBFFF	0x4000	PRG-ROM
 	// 0xC000～0xFFFF	0x4000	PRG-ROM
 	if addr >= 0x8000 {
-		return xerrors.Errorf("cannot write PRG-ROM; addr: %#v", addr)
+		return fmt.Errorf("cannot write PRG-ROM; addr: %#v", addr)
 	}
 
-	return xerrors.Errorf("addr out of range; addr: %#v", addr)
+	return fmt.Errorf("addr out of range; addr: %#v", addr)
 }
 
 // ReadByPPU ...
@@ -373,11 +372,11 @@ func (b *Bus) ReadByPPU(addr domain.Address) (data byte, err error) {
 	}()
 
 	if b == nil {
-		err = xerrors.Errorf("bus is nil")
+		err = fmt.Errorf("bus is nil")
 		return data, err
 	}
 	if !b.setupped {
-		err = xerrors.Errorf("bus setup is not completed")
+		err = fmt.Errorf("bus setup is not completed")
 		return data, err
 	}
 
@@ -480,7 +479,7 @@ func (b *Bus) ReadByPPU(addr domain.Address) (data byte, err error) {
 		return
 	}
 
-	err = xerrors.Errorf("addr out of range; addr: %#v", addr)
+	err = fmt.Errorf("addr out of range; addr: %#v", addr)
 	return
 }
 
@@ -497,11 +496,11 @@ func (b *Bus) WriteByPPU(addr domain.Address, data byte) (err error) {
 	}()
 
 	if b == nil {
-		err = xerrors.Errorf("bus is nil")
+		err = fmt.Errorf("bus is nil")
 		return err
 	}
 	if !b.setupped {
-		err = xerrors.Errorf("bus setup is not completed")
+		err = fmt.Errorf("bus setup is not completed")
 		return err
 	}
 	addrTmp := addr
@@ -518,14 +517,14 @@ func (b *Bus) WriteByPPU(addr domain.Address, data byte) (err error) {
 
 	// 0x0000～0x0FFF	0x1000	パターンテーブル0
 	if addrTmp <= 0x0FFF {
-		err = xerrors.Errorf("PatternTable0(CHR-ROM) is read only; addr: %#v", addr)
+		err = fmt.Errorf("PatternTable0(CHR-ROM) is read only; addr: %#v", addr)
 		target = "PatternTable0"
 		return
 	}
 
 	// 0x1000～0x1FFF	0x1000	パターンテーブル1
 	if addrTmp >= 0x1000 && addrTmp <= 0x1FFF {
-		err = xerrors.Errorf("PatternTable1(CHR-ROM) is read only; addr: %#v", addr)
+		err = fmt.Errorf("PatternTable1(CHR-ROM) is read only; addr: %#v", addr)
 		target = "PatternTable1"
 		return
 	}
@@ -613,7 +612,7 @@ func (b *Bus) WriteByPPU(addr domain.Address, data byte) (err error) {
 		return
 	}
 
-	err = xerrors.Errorf("addr out of range; addr: %#v", addr)
+	err = fmt.Errorf("addr out of range; addr: %#v", addr)
 	return
 }
 
@@ -729,11 +728,11 @@ func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
 	}()
 
 	if b == nil {
-		err = xerrors.Errorf("bus is nil")
+		err = fmt.Errorf("bus is nil")
 		return data, err
 	}
 	if !b.setupped {
-		err = xerrors.Errorf("bus setup is not completed")
+		err = fmt.Errorf("bus setup is not completed")
 		return data, err
 	}
 
@@ -770,7 +769,7 @@ func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
 		target = "PPU Register"
 		// TODO 実装
 		// if data, err = b.ppu.ReadRegisters(addr); err != nil {
-		// 	err = xerrors.Errorf(": %w", err)
+		// 	err = fmt.Errorf(": %w", err)
 		// }
 		return data, err
 	}
@@ -780,7 +779,7 @@ func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
 		target = "PPU Register Mirror"
 		// TODO 実装
 		// if data, err = b.ppu.ReadRegisters(addr); err != nil {
-		// 	err = xerrors.Errorf(": %w", err)
+		// 	err = fmt.Errorf(": %w", err)
 		// }
 		return data, err
 	}
@@ -886,5 +885,5 @@ func (b *Bus) ReadByRecorder(addr domain.Address) (byte, error) {
 		return data, err
 	}
 
-	return 0, xerrors.Errorf("addr out of range; addr: %#v", addr)
+	return 0, fmt.Errorf("addr out of range; addr: %#v", addr)
 }

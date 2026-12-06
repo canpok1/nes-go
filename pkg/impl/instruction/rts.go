@@ -1,9 +1,8 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // RTS ...
@@ -33,11 +32,11 @@ func (c *RTS) Execute(op []byte) (cycle int, err error) {
 
 	var l, h byte
 	if l, err = c.popStack(); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	if h, err = c.popStack(); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	c.registers.PC = (uint16(h) << 8) | uint16(l)

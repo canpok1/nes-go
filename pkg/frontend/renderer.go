@@ -8,7 +8,6 @@ import (
 
 	"github.com/hajimehoshi/ebiten"
 	"github.com/hajimehoshi/ebiten/ebitenutil"
-	"golang.org/x/xerrors"
 )
 
 // Renderer ...
@@ -29,7 +28,7 @@ type Renderer struct {
 func NewRenderer(scale float64, title string, enableDebugPrint bool) (domain.Renderer, error) {
 	imageBuf, err := ebiten.NewImage(domain.ResolutionWidth, domain.ResolutionHeight, ebiten.FilterDefault)
 	if err != nil {
-		return nil, xerrors.Errorf("failed to NewMonitor; err: %w", err)
+		return nil, fmt.Errorf("failed to NewMonitor; err: %w", err)
 	}
 
 	return &Renderer{

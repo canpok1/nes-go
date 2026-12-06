@@ -7,8 +7,6 @@ import (
 	"nes-go/pkg/impl/component"
 	"nes-go/pkg/impl/instruction"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // Operand ...
@@ -111,28 +109,28 @@ func (c *CPU) Run() (int, error) {
 
 	if c.shouldReset {
 		if err := c.interruptRESET(); err != nil {
-			return 0, xerrors.Errorf(": %w", err)
+			return 0, fmt.Errorf(": %w", err)
 		}
 		return 7, nil
 	}
 
 	if c.shouldNMI {
 		if err := c.InterruptNMI(); err != nil {
-			return 0, xerrors.Errorf(": %w", err)
+			return 0, fmt.Errorf(": %w", err)
 		}
 		return 0, nil
 	}
 
 	if !c.registers.P.InterruptDisable && c.registers.P.BreakMode {
 		if err := c.interruptBRK(); err != nil {
-			return 0, xerrors.Errorf(": %w", err)
+			return 0, fmt.Errorf(": %w", err)
 		}
 		return 0, nil
 	}
 
 	if !c.registers.P.InterruptDisable && !c.registers.P.BreakMode {
 		if err := c.interruptIRQ(); err != nil {
-			return 0, xerrors.Errorf(": %w", err)
+			return 0, fmt.Errorf(": %w", err)
 		}
 		return 0, nil
 	}
@@ -140,13 +138,13 @@ func (c *CPU) Run() (int, error) {
 	// PC（プログラムカウンタ）からオペコードをフェッチ（PCをインクリメント）
 	oc, err := c.fetchOpcode()
 	if err != nil {
-		return 0, xerrors.Errorf(": %w", err)
+		return 0, fmt.Errorf(": %w", err)
 	}
 
 	// 命令とアドレッシング・モードを判別
 	ocp, err := decodeOpcode(oc)
 	if err != nil {
-		return 0, xerrors.Errorf(": %w", err)
+		return 0, fmt.Errorf(": %w", err)
 	}
 
 	instruction := c.iFactory.Make(ocp)
@@ -154,12 +152,12 @@ func (c *CPU) Run() (int, error) {
 	// （必要であれば）オペランドをフェッチ（PCをインクリメント）
 	op, err := instruction.FetchAsOperand()
 	if err != nil {
-		return 0, xerrors.Errorf(": %w", err)
+		return 0, fmt.Errorf(": %w", err)
 	}
 
 	// 命令を実行
 	if cycle, err := instruction.Execute(op); err != nil {
-		return 0, xerrors.Errorf(": %w", err)
+		return 0, fmt.Errorf(": %w", err)
 	} else {
 		return cycle, nil
 	}
@@ -172,7 +170,7 @@ func decodeOpcode(o domain.Opcode) (*domain.OpcodeProp, error) {
 		return &p, nil
 	}
 	log.Trace("begin[%#v] => not found", o)
-	return nil, xerrors.Errorf("opcode is not support; opcode: %#v", o)
+	return nil, fmt.Errorf("opcode is not support; opcode: %#v", o)
 }
 
 // fetch ...
@@ -193,7 +191,7 @@ func (c *CPU) fetch() (byte, error) {
 	addr = domain.Address(c.registers.PC)
 	data, err = c.bus.ReadByCPU(addr)
 	if err != nil {
-		return data, xerrors.Errorf("failed to fetch: %w", err)
+		return data, fmt.Errorf("failed to fetch: %w", err)
 	}
 
 	c.registers.IncrementPC()
@@ -207,7 +205,7 @@ func (c *CPU) fetch() (byte, error) {
 func (c *CPU) fetchOpcode() (domain.Opcode, error) {
 	v, err := c.fetch()
 	if err != nil {
-		return domain.ErrorOpcode, xerrors.Errorf(": %w", err)
+		return domain.ErrorOpcode, fmt.Errorf(": %w", err)
 	}
 	return domain.Opcode(v), nil
 }
@@ -219,24 +217,24 @@ func (c *CPU) InterruptNMI() error {
 
 	c.registers.P.BreakMode = false
 	if err := c.pushStack(byte((c.registers.PC & 0xFF00) >> 8)); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	if err := c.pushStack(byte(c.registers.PC & 0x00FF)); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	if err := c.pushStack(c.registers.P.ToByte()); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 
 	c.registers.P.InterruptDisable = true
 
 	l, err := c.bus.ReadByCPU(0xFFFA)
 	if err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	h, err := c.bus.ReadByCPU(0xFFFB)
 	if err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	c.registers.PC = (uint16(h) << 8) + uint16(l)
 
@@ -256,12 +254,12 @@ func (c *CPU) interruptRESET() error {
 	} else {
 		l, err := c.bus.ReadByCPU(0xFFFC)
 		if err != nil {
-			return xerrors.Errorf(": %w", err)
+			return fmt.Errorf(": %w", err)
 		}
 
 		h, err := c.bus.ReadByCPU(0xFFFD)
 		if err != nil {
-			return xerrors.Errorf(": %w", err)
+			return fmt.Errorf(": %w", err)
 		}
 
 		c.registers.UpdatePC((uint16(h) << 8) | uint16(l))
@@ -277,23 +275,23 @@ func (c *CPU) interruptBRK() error {
 	defer log.Trace("end[Interrupt BRK]")
 
 	if err := c.pushStack(byte((c.registers.PC & 0xFF00) >> 8)); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	if err := c.pushStack(byte(c.registers.PC & 0x00FF)); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	if err := c.pushStack(c.registers.P.ToByte()); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	c.registers.P.InterruptDisable = true
 
 	l, err := c.bus.ReadByCPU(0xFFFE)
 	if err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	h, err := c.bus.ReadByCPU(0xFFFF)
 	if err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	c.registers.PC = (uint16(h) << 8) + uint16(l)
 	return nil
@@ -305,23 +303,23 @@ func (c *CPU) interruptIRQ() error {
 	defer log.Trace("end[Interrupt IRQ]")
 
 	if err := c.pushStack(byte((c.registers.PC & 0xFF00) >> 8)); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	if err := c.pushStack(byte(c.registers.PC & 0x00FF)); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	if err := c.pushStack(c.registers.P.ToByte()); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	c.registers.P.InterruptDisable = true
 
 	l, err := c.bus.ReadByCPU(0xFFFE)
 	if err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	h, err := c.bus.ReadByCPU(0xFFFF)
 	if err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 	c.registers.PC = (uint16(h) << 8) + uint16(l)
 	return nil
@@ -343,7 +341,7 @@ func (c *CPU) pushStack(b byte) error {
 	addr := domain.Address(uint16(0x0100) | uint16(c.registers.S))
 	err := c.bus.WriteByCPU(addr, b)
 	if err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 	}
 	c.registers.S--
 	log.Trace("CPU.pushStack[%2X] => [addr=%v]", b, addr)
@@ -356,7 +354,7 @@ func (c *CPU) popStack() (byte, error) {
 	addr := domain.Address(uint16(0x0100) | uint16(c.registers.S))
 	b, err := c.bus.ReadByCPU(addr)
 	if err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 	}
 	log.Trace("CPU.popStack[%2X] <= [addr=%v]", b, addr)
 	return b, err

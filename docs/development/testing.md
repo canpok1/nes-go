@@ -61,9 +61,9 @@ func TestCPUStatusRegisterUpdateN(t *testing.T) {
 - panic する振る舞いは `recover` で受けて「panic すること」を期待値にする（例: `pkg/impl/bus_test.go` の `didPanic`）
 - バグを直すときは、そのケースの期待値を実機の振る舞いに書き換え、修正前に落ちることを確かめてから直す
 
-## モック（golang/mock）
+## モック（go.uber.org/mock）
 
-- `github.com/golang/mock` v1.4.0 を使っている（`go.mod`）
+- `go.uber.org/mock` v0.6.0 を使っている（`go.mod`）。開発が止まった `github.com/golang/mock` の後継で、golangci-lint の depguard で旧版の import を禁止している
 - モックは `pkg/mock_domain/` にあり、MockGen で `pkg/domain` の interface から生成したもの。手で編集しない
 - 使っているのは今のところ `test/it/cpu_test.go` だけで、`Renderer` と `Pad` をモックにしている
 
@@ -83,7 +83,7 @@ mRenderer.EXPECT().Run().AnyTimes()
 make mock
 ```
 
-中身は次の2行（`go run github.com/golang/mock/mockgen@v1.4.0` で実行するので、mockgen のインストールは要らない）。
+中身は次の2行（`go run go.uber.org/mock/mockgen@v0.6.0` で実行するので、mockgen のインストールは要らない）。
 
 ```bash
 mockgen -source=pkg/domain/interfaces.go -destination=pkg/mock_domain/mocks.go -package=mock_domain

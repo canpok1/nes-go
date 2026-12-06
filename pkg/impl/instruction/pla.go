@@ -1,9 +1,8 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // PLA ...
@@ -32,7 +31,7 @@ func (c *PLA) Execute(op []byte) (cycle int, err error) {
 	}()
 
 	if c.registers.A, err = c.popStack(); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	c.registers.P.UpdateZ(c.registers.A)

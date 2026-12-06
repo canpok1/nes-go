@@ -2,7 +2,7 @@
 
 ## 前提条件
 
-- Go: `go.mod` は `go 1.13` のままだが、CI は `go-version: stable`（最新の安定版）で動かしている。手元も最新の安定版でよい
+- Go: 1.25 以上（`go.mod` の `go 1.25.0`）。CI は `go-version: stable`（最新の安定版）で動かしている。手元が古くても、Go のツールチェーン自動切り替えで必要な版が取得される
 - ebiten v1.10.2 が cgo で GL / X11（macOS では Cocoa）を使うため、`pkg/frontend` と `cmd` のビルドに C コンパイラが要る
 - Linux では次のパッケージが要る（CI と同じ）
 

@@ -6,8 +6,6 @@ import (
 	"nes-go/pkg/domain"
 	"nes-go/pkg/impl/component"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // PPU2 ...
@@ -97,7 +95,7 @@ func (p *PPU2) ReadRegisters(addr domain.Address) (byte, error) {
 
 	if addr < 0x2000 && addr > 0x3FFF {
 		target = "-"
-		err = xerrors.Errorf("address is out of range; addr: %#v", addr)
+		err = fmt.Errorf("address is out of range; addr: %#v", addr)
 		return data, err
 	}
 
@@ -130,13 +128,13 @@ func (p *PPU2) ReadRegisters(addr domain.Address) (byte, error) {
 		target = fmt.Sprintf("PPUDATA(from PPU Memory %#v)", ppuaddr)
 		data, err = p.bus.ReadByPPU(ppuaddr)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 		}
 		p.incrementPPUADDR()
 		p.internalRegisters.IncrementV(p.registers.PPUCtrl)
 	default:
 		target = "-"
-		err = xerrors.Errorf("address is out of range; addr: %#v", addr)
+		err = fmt.Errorf("address is out of range; addr: %#v", addr)
 	}
 
 	return data, err
@@ -157,7 +155,7 @@ func (p *PPU2) WriteRegisters(addr domain.Address, data byte) error {
 
 	if addr < 0x2000 && addr > 0x3FFF && addr != 0x4014 {
 		target = "-"
-		err = xerrors.Errorf("address is out of range; addr: %#v", addr)
+		err = fmt.Errorf("address is out of range; addr: %#v", addr)
 		return err
 	}
 
@@ -177,7 +175,7 @@ func (p *PPU2) WriteRegisters(addr domain.Address, data byte) error {
 		p.registers.PPUMask.UpdateAll(data)
 		target = "PPUMASK"
 	case 2:
-		err = xerrors.Errorf("PPURegister[PPUSTATUS] is read only; addr: %#v", addr)
+		err = fmt.Errorf("PPURegister[PPUSTATUS] is read only; addr: %#v", addr)
 		target = "PPUSTATUS"
 	case 3:
 		p.registers.OAMAddr = data
@@ -199,7 +197,7 @@ func (p *PPU2) WriteRegisters(addr domain.Address, data byte) error {
 		target = fmt.Sprintf("PPUDATA(to PPU Memory %#v)", ppuaddr)
 		err = p.bus.WriteByPPU(ppuaddr, data)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 		}
 		p.incrementPPUADDR()
 		p.internalRegisters.IncrementV(p.registers.PPUCtrl)
@@ -217,7 +215,7 @@ func (p *PPU2) execOAMDMA() error {
 		// CPUのメモリマップにおけるアドレスからデータを読み込む
 		readData, err := p.bus.ReadByCPU(readAddr)
 		if err != nil {
-			err = xerrors.Errorf(": %w", err)
+			err = fmt.Errorf(": %w", err)
 			return err
 		}
 
@@ -341,7 +339,7 @@ func (p *PPU2) fetchNTByte() error {
 
 	var err error
 	if p.bgController.NextTileIndex, err = p.bus.ReadByPPU(addr); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 
 	log.Trace("PPU[%v,%v] fetch NT byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextTileIndex)
@@ -355,7 +353,7 @@ func (p *PPU2) fetchATByte() error {
 
 	var err error
 	if p.bgController.NextAttributeTable, err = p.bus.ReadByPPU(addr); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 
 	log.Trace("PPU[%v,%v] fetch AT byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextAttributeTable)
@@ -369,7 +367,7 @@ func (p *PPU2) fetchLowBGTileByte() error {
 
 	var err error
 	if p.bgController.NextTilePatternL, err = p.bus.ReadByPPU(addr); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 
 	log.Trace("PPU[%v,%v] fetch Low BG Tile byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextTilePatternL)
@@ -383,7 +381,7 @@ func (p *PPU2) fetchHighBGTileByte() error {
 
 	var err error
 	if p.bgController.NextTilePatternH, err = p.bus.ReadByPPU(addr); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 
 	log.Trace("PPU[%v,%v] fetch High BG Tile byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextTilePatternH)
@@ -440,19 +438,19 @@ func (p *PPU2) updateSpriteController() error {
 
 	if p.dot >= 1 && p.dot <= 64 {
 		if err := p.clearSecondaryOAM(); err != nil {
-			return xerrors.Errorf(": %w", err)
+			return fmt.Errorf(": %w", err)
 		}
 		return nil
 	}
 	if p.dot >= 65 && p.dot <= 256 {
 		if err := p.evaluateSprite(); err != nil {
-			return xerrors.Errorf(": %w", err)
+			return fmt.Errorf(": %w", err)
 		}
 		return nil
 	}
 	if p.dot >= 257 && p.dot <= 320 {
 		if err := p.fetchSprite(); err != nil {
-			return xerrors.Errorf(": %w", err)
+			return fmt.Errorf(": %w", err)
 		}
 		return nil
 	}
@@ -475,7 +473,7 @@ func (p *PPU2) run1Cycle() error {
 	// http://wiki.nesdev.com/w/index.php/PPU_rendering
 
 	if err := p.updateSpriteController(); err != nil {
-		return xerrors.Errorf(": %w", err)
+		return fmt.Errorf(": %w", err)
 	}
 
 	// Visible scanlines (0-239)
@@ -490,13 +488,13 @@ func (p *PPU2) run1Cycle() error {
 
 		if p.dot == 256 {
 			if err := p.incrementVertical(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		}
 		if p.dot == 257 {
 			if err := p.updateHorizontalToLeftEdge(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		}
@@ -508,27 +506,27 @@ func (p *PPU2) run1Cycle() error {
 		switch p.dot % 8 {
 		case 0:
 			if err := p.incrementHorizontal(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		case 1:
 			if err := p.fetchNTByte(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		case 3:
 			if err := p.fetchATByte(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		case 5:
 			if err := p.fetchLowBGTileByte(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		case 7:
 			if err := p.fetchHighBGTileByte(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		default:
@@ -538,7 +536,7 @@ func (p *PPU2) run1Cycle() error {
 
 	if p.scanline == 241 && p.dot == 1 {
 		if err := p.setVBlankFlag(); err != nil {
-			return xerrors.Errorf(": %w", err)
+			return fmt.Errorf(": %w", err)
 		}
 		return nil
 	}
@@ -547,20 +545,20 @@ func (p *PPU2) run1Cycle() error {
 	if p.scanline == 261 {
 		if p.dot == 1 {
 			if err := p.clearFlags(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		}
 
 		if p.dot == 257 {
 			if err := p.updateHorizontalToLeftEdge(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		}
 		if p.dot >= 280 && p.dot <= 304 {
 			if err := p.updateVerticalToTopEdge(); err != nil {
-				return xerrors.Errorf(": %w", err)
+				return fmt.Errorf(": %w", err)
 			}
 			return nil
 		}
@@ -569,27 +567,27 @@ func (p *PPU2) run1Cycle() error {
 			switch p.dot % 8 {
 			case 0:
 				if err := p.incrementHorizontal(); err != nil {
-					return xerrors.Errorf(": %w", err)
+					return fmt.Errorf(": %w", err)
 				}
 				return nil
 			case 1:
 				if err := p.fetchNTByte(); err != nil {
-					return xerrors.Errorf(": %w", err)
+					return fmt.Errorf(": %w", err)
 				}
 				return nil
 			case 3:
 				if err := p.fetchATByte(); err != nil {
-					return xerrors.Errorf(": %w", err)
+					return fmt.Errorf(": %w", err)
 				}
 				return nil
 			case 5:
 				if err := p.fetchLowBGTileByte(); err != nil {
-					return xerrors.Errorf(": %w", err)
+					return fmt.Errorf(": %w", err)
 				}
 				return nil
 			case 7:
 				if err := p.fetchHighBGTileByte(); err != nil {
-					return xerrors.Errorf(": %w", err)
+					return fmt.Errorf(": %w", err)
 				}
 				return nil
 			default:
@@ -612,13 +610,13 @@ func (p *PPU2) Run(cycle int) (*domain.Screen, error) {
 	for i := 0; i < cycle; i++ {
 		if p.enableOAMDMA {
 			if err := p.execOAMDMA(); err != nil {
-				return nil, xerrors.Errorf(": %w", err)
+				return nil, fmt.Errorf(": %w", err)
 			}
 			continue
 		}
 
 		if err := p.run1Cycle(); err != nil {
-			return nil, xerrors.Errorf(": %w", err)
+			return nil, fmt.Errorf(": %w", err)
 		}
 
 		if p.dot < 340 {

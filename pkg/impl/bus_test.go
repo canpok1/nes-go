@@ -6,12 +6,12 @@ package impl
 // （docs/development/roadmap.md の「既知の課題」）。
 
 import (
+	"errors"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/mock_domain"
 	"testing"
 
-	"github.com/golang/mock/gomock"
-	"golang.org/x/xerrors"
+	"go.uber.org/mock/gomock"
 )
 
 // newTestBus はテスト用に Setup 済みの Bus を返す。
@@ -382,7 +382,7 @@ func TestBusReadByCPUFromPPURegisters(t *testing.T) {
 		{
 			name:       "when PPU returns error, return wrapped error",
 			addr:       0x2007,
-			ppuErr:     xerrors.New("ppu error"),
+			ppuErr:     errors.New("ppu error"),
 			wantErrMsg: ": ppu error",
 		},
 	}

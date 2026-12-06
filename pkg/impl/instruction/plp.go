@@ -1,9 +1,8 @@
 package instruction
 
 import (
+	"fmt"
 	"nes-go/pkg/log"
-
-	"golang.org/x/xerrors"
 )
 
 // PLP ...
@@ -33,7 +32,7 @@ func (c *PLP) Execute(op []byte) (cycle int, err error) {
 
 	var b byte
 	if b, err = c.popStack(); err != nil {
-		err = xerrors.Errorf(": %w", err)
+		err = fmt.Errorf(": %w", err)
 		return
 	}
 	c.registers.P.UpdateAll(b)

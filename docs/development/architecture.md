@@ -37,7 +37,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
                 └────────────────────────────────────────────────────→ pkg/domain, pkg/log
 ```
 
-- `pkg/domain` は標準ライブラリ・`golang.org/x/xerrors`・`pkg/log` だけに依存している。ebiten にも `pkg/impl` にも依存しない
+- `pkg/domain` は標準ライブラリと `pkg/log` だけに依存している。ebiten にも `pkg/impl` にも依存しない
 - `pkg/impl/component` は `pkg/domain` だけに依存している
 - ebiten を import しているのは `pkg/frontend`・`cmd/*` だけ。エミュレータ本体（`pkg/domain`・`pkg/impl` 配下・`test/`）は ebiten に依存しないので、cgo も GL / X11 も画面も無しでテストできる（`make test-core`）
 - `pkg/frontend` を import するのは `cmd/*` だけ。エミュレータ本体は `domain.Renderer`・`domain.Pad` の interface を通して使う

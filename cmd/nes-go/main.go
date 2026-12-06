@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/frontend"
 	"nes-go/pkg/impl"
@@ -8,7 +9,6 @@ import (
 	"os"
 
 	"github.com/hajimehoshi/ebiten"
-	"golang.org/x/xerrors"
 )
 
 const (
@@ -35,7 +35,7 @@ func main() {
 	}()
 
 	if len(os.Args) < 2 {
-		panic(xerrors.Errorf("failed to start, rom is nil"))
+		panic(fmt.Errorf("failed to start, rom is nil"))
 	}
 
 	romPath := os.Args[1]
