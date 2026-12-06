@@ -445,3 +445,125 @@ func TestAPUPulseSound(t *testing.T) {
 		})
 	}
 }
+
+func TestAPUPulseFrameClocks(t *testing.T) {
+	tests := []struct {
+		name   string
+		writes []apuWrite
+		// wantDecay が true なら、後半のピークが前半のピークより小さいことを期待する
+		wantDecay bool
+		// wantSilentEnd が true なら、最後の 0.1 秒がほぼ無音であることを期待する
+		wantSilentEnd bool
+	}{
+		{
+			// 音量固定なしなら、四分フレームごとにエンベロープが減衰して音が小さくなる（V = 15 で 16 四分フレームごとに 1 下がる）
+			name: "when envelope is not constant, volume decays by quarter frames",
+			writes: []apuWrite{
+				{0x4015, 0x01},
+				{0x4000, 0xAF},
+				{0x4002, 253},
+				{0x4003, 0x08},
+			},
+			wantDecay: true,
+		},
+		{
+			// 長さカウンタを停止しなければ、半フレームごとに減って 0 になり無音になる（番号 0x03 は 2、約 2 半フレーム）
+			name: "when length counter is not halted, sound stops after length counter reaches 0",
+			writes: []apuWrite{
+				{0x4015, 0x01},
+				{0x4000, 0x9F},
+				{0x4002, 253},
+				{0x4003, 0x03 << 3},
+			},
+			wantSilentEnd: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := &testAudioSink{sampleRate: 48000}
+			a := NewAPU()
+			a.SetAudioSink(sink)
+			for _, w := range tt.writes {
+				a.WriteRegister(w.addr, w.data)
+			}
+			for c := 0.0; c < cpuClockHz; c += 4 {
+				a.Run(4)
+			}
+			a.FlushAudio()
+
+			peak := func(samples []float32) float32 {
+				var p float32
+				for _, v := range samples {
+					p = max(p, v, -v)
+				}
+				return p
+			}
+			n := len(sink.samples)
+			first := peak(sink.samples[2400 : n/2])
+			second := peak(sink.samples[n/2:])
+			last := peak(sink.samples[n-4800:])
+
+			if tt.wantDecay && !(second < first*0.8) {
+				t.Errorf("wrong decay\ngot : first half peak %v, second half peak %v\nwant: second half is smaller", first, second)
+			}
+			if tt.wantSilentEnd && last > 0.001 {
+				t.Errorf("wrong silence\ngot : last peak %v\nwant: less than 0.001", last)
+			}
+		})
+	}
+}
+
+func TestAPUAudioSink(t *testing.T) {
+	tests := []struct {
+		name        string
+		setSink     bool
+		cycles      int
+		flush       bool
+		wantSamples int
+	}{
+		{
+			// Sink が無ければサンプルを作らず、Run も FlushAudio も何もしない
+			name:        "when audio sink is nil, make no samples",
+			setSink:     false,
+			cycles:      10000,
+			flush:       true,
+			wantSamples: 0,
+		},
+		{
+			// 512 サンプルに満たない端数は Run では渡さない（10000 サイクル ≒ 268 サンプル）
+			name:        "when samples are less than 512, not write until flush",
+			setSink:     true,
+			cycles:      10000,
+			flush:       false,
+			wantSamples: 0,
+		},
+		{
+			// FlushAudio で端数を渡す
+			name:        "when flushed, write remaining samples",
+			setSink:     true,
+			cycles:      10000,
+			flush:       true,
+			wantSamples: 268,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := &testAudioSink{sampleRate: 48000}
+			a := NewAPU()
+			if tt.setSink {
+				a.SetAudioSink(sink)
+			} else {
+				a.SetAudioSink(nil)
+			}
+			a.Run(tt.cycles)
+			if tt.flush {
+				a.FlushAudio()
+			}
+			if got := len(sink.samples); got != tt.wantSamples {
+				t.Errorf("wrong number of samples\ngot : %v\nwant: %v", got, tt.wantSamples)
+			}
+		})
+	}
+}

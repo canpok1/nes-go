@@ -65,7 +65,7 @@ func TestCPUStatusRegisterUpdateN(t *testing.T) {
 
 - `go.uber.org/mock` v0.6.0 を使っている（`go.mod`）。開発が止まった `github.com/golang/mock` の後継で、golangci-lint の depguard で旧版の import を禁止している
 - モックは `pkg/mock_domain/` にあり、MockGen で `pkg/domain` の interface から生成したもの。手で編集しない
-- `test/it/cpu_test.go`（`Renderer` と `Pad`）、`pkg/impl/bus_test.go`（`PPU` と `Pad`）、`pkg/impl/apu_test.go`（`Bus`）、`test/it/nes_test.go`（`CPU`・`PPU`・`APU`）で使っている
+- `test/it/cpu_test.go`（`Renderer` と `Pad`）、`pkg/impl/bus_test.go`（`PPU` と `Pad`）、`pkg/impl/apu_test.go`（`Bus`）、`test/it/nes_test.go`（`CPU`・`PPU`・`APU`・`Bus`・`AudioSink`）で使っている
 - `gomock.NewController(t)` に `*testing.T` を渡すと、テストの終わりに期待した呼び出しを自動で確かめる（`ctrl.Finish()` は要らない）
 
 ```go

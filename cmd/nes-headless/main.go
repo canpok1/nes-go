@@ -18,8 +18,8 @@ import (
 	"time"
 )
 
-// wavSampleRate ... -wav で保存する WAV のサンプルレート
-const wavSampleRate = 48000
+// WAV_SAMPLE_RATE ... -wav で保存する WAV のサンプルレート
+const WAV_SAMPLE_RATE = 48000
 
 func main() {
 	if err := run(); err != nil {
@@ -111,7 +111,7 @@ func run() error {
 
 	var wavSink *headless.WAVSink
 	if *wav != "" {
-		wavSink = headless.NewWAVSink(wavSampleRate)
+		wavSink = headless.NewWAVSink(WAV_SAMPLE_RATE)
 	}
 
 	nes := domain.NES{
@@ -141,6 +141,7 @@ func run() error {
 	log.Info("%v frames in %v (%.1f fps)", *frames, elapsed, float64(*frames)/elapsed.Seconds())
 
 	if wavSink != nil {
+		nes.APU.FlushAudio()
 		if err := wavSink.SaveWAV(*wav); err != nil {
 			return fmt.Errorf("failed to save wav: %w", err)
 		}

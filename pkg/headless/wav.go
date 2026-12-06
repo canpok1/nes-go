@@ -8,7 +8,8 @@ import (
 	"os"
 )
 
-// WAVSink ... APU の音のサンプルをメモリに溜め、WAV（16 ビット・モノラル）で書き出す（domain.AudioSink の実装）
+// WAVSink ... APU の音のサンプルをメモリに溜め、WAV（16 ビット・モノラル）で書き出す（domain.AudioSink の実装）。
+// 全部をメモリに持つので、確認用の短い録音（数分程度）に使う
 type WAVSink struct {
 	sampleRate int
 	samples    []float32
@@ -82,7 +83,7 @@ func (w *WAVSink) SaveWAV(path string) (err error) {
 		}
 	}()
 	if _, err := w.WriteTo(f); err != nil {
-		return fmt.Errorf(": %w", err)
+		return fmt.Errorf("failed to save wav; path: %v: %w", path, err)
 	}
 	return nil
 }

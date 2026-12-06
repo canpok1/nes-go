@@ -247,6 +247,18 @@ func (m *MockAPU) EXPECT() *MockAPUMockRecorder {
 	return m.recorder
 }
 
+// FlushAudio mocks base method.
+func (m *MockAPU) FlushAudio() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "FlushAudio")
+}
+
+// FlushAudio indicates an expected call of FlushAudio.
+func (mr *MockAPUMockRecorder) FlushAudio() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FlushAudio", reflect.TypeOf((*MockAPU)(nil).FlushAudio))
+}
+
 // ReadStatus mocks base method.
 func (m *MockAPU) ReadStatus() byte {
 	m.ctrl.T.Helper()

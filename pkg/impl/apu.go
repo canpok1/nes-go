@@ -156,6 +156,13 @@ func (a *APU) Run(cpuCycles int) {
 	}
 }
 
+// FlushAudio ... 溜まっているサンプル（apuSamplesPerWrite に満たない端数）を AudioSink へ渡す。エミュレーションを止めるときに呼ぶ
+func (a *APU) FlushAudio() {
+	if a.sampler != nil && a.sampler.Len() > 0 {
+		a.sink.Write(a.sampler.Take())
+	}
+}
+
 // updateIRQ ... フレーム割り込みフラグが変わったら CPU へ伝える（IRQ はレベルで受ける）
 func (a *APU) updateIRQ() {
 	active := a.frameCounter.IRQFlag()

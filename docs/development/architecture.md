@@ -80,7 +80,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
 7. APU も `Run1Cycle` で前の命令のサイクル数だけ進む（`APU.Run`）。`$4000`〜`$4013`・`$4015`・`$4017` の書き込みと `$4015` の読み出しは Bus が APU へ渡す。フレーム割り込みは APU → `Bus.SendIRQ` → `CPU.ReceiveIRQ` で伝わり、CPU は IRQ 線が立っていて I = 0 なら命令の終わりで割り込む（レベルで受ける）
-8. `NES.AudioSink` があれば、APU は CPU サイクルごとのミキサーの出力をそのサンプルレートに間引き、512 サンプルずつ `AudioSink.Write` に渡す。`pkg/headless` の `WAVSink` は溜めて WAV に書き出す（`cmd/nes-headless -wav`）。`AudioSink` が無ければサンプルを作らない
+8. `NES.AudioSink` があれば、APU は CPU サイクルごとのミキサーの出力をそのサンプルレートに間引き、512 サンプルずつ `AudioSink.Write` に渡す（端数は `APU.FlushAudio` で渡す）。`pkg/headless` の `WAVSink` は溜めて WAV に書き出す（`cmd/nes-headless -wav`）。`AudioSink` が無ければサンプルを作らない
 
 ## 実行ログ（Recorder）
 

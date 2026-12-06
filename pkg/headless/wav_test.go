@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"nes-go/pkg/headless"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -43,6 +45,51 @@ func TestWAVSinkWriteTo(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.got != tt.want {
 				t.Errorf("wrong value\ngot : %#v\nwant: %#v", tt.got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWAVSinkSaveWAV(t *testing.T) {
+	tests := []struct {
+		name     string
+		dir      func(t *testing.T) string
+		wantSize int64 // 0 ならエラーを期待する
+	}{
+		{
+			name:     "when directory exists, save wav file",
+			dir:      func(t *testing.T) string { return t.TempDir() },
+			wantSize: 44 + 3*2,
+		},
+		{
+			name:     "when directory does not exist, return error",
+			dir:      func(t *testing.T) string { return filepath.Join(t.TempDir(), "missing") },
+			wantSize: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := headless.NewWAVSink(48000)
+			w.Write([]float32{0, 0.5, -0.5})
+			path := filepath.Join(tt.dir(t), "out.wav")
+
+			err := w.SaveWAV(path)
+			if tt.wantSize == 0 {
+				if err == nil {
+					t.Errorf("wrong error\ngot : nil\nwant: error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("failed to save\nerr: %v", err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("failed to stat\nerr: %v", err)
+			}
+			if info.Size() != tt.wantSize {
+				t.Errorf("wrong size\ngot : %v\nwant: %v", info.Size(), tt.wantSize)
 			}
 		})
 	}
