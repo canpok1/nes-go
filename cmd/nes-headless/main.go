@@ -25,7 +25,7 @@ func main() {
 }
 
 func run() error {
-	frames := flag.Int("frames", 0, "実行するフレーム数（0 なら入力スクリプトの長さ）")
+	frames := flag.Int("frames", 0, "実行するフレーム数（0 なら入力スクリプトの長さ + 1）")
 	input := flag.String("input", "", "入力スクリプトのパス（書式は pkg/headless/script.go）")
 	shots := flag.String("shots", "", "PNG を保存するフレーム番号（カンマ区切り）")
 	shotEvery := flag.Int("shot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
@@ -53,7 +53,8 @@ func run() error {
 			return fmt.Errorf("failed to parse input script; path: %v: %w", *input, err)
 		}
 		if *frames == 0 {
-			*frames = script.TotalFrames()
+			// スクリプトは2フレーム目から効くので、最後の入力が画面に出るまで1フレーム多く動かす
+			*frames = script.TotalFrames() + 1
 		}
 	}
 	if *frames <= 0 {
