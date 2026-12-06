@@ -1,6 +1,7 @@
 package headless_test
 
 import (
+	"errors"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/headless"
 	"reflect"
@@ -66,9 +67,21 @@ func TestParseScript(t *testing.T) {
 }
 
 func TestScriptTotalFrames(t *testing.T) {
-	s := &headless.Script{Steps: []headless.Step{{Frames: 3}, {Frames: 0}, {Frames: 5}}}
-	if got := s.TotalFrames(); got != 8 {
-		t.Errorf("wrong total frames\nwant:%v\ngot :%v", 8, got)
+	tests := []struct {
+		name   string
+		script *headless.Script
+		want   int
+	}{
+		{name: "when steps include 0 frames, return sum of frames", script: &headless.Script{Steps: []headless.Step{{Frames: 3}, {Frames: 0}, {Frames: 5}}}, want: 8},
+		{name: "when script has no steps, return 0", script: &headless.Script{}, want: 0},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.script.TotalFrames(); got != test.want {
+				t.Errorf("wrong total frames\nwant:%v\ngot :%v", test.want, got)
+			}
+		})
 	}
 }
 
@@ -81,20 +94,22 @@ func TestScriptPad(t *testing.T) {
 	}}
 
 	tests := []struct {
-		name  string
-		loads int
-		want  []domain.ButtonType
+		name   string
+		script *headless.Script
+		loads  int
+		want   []domain.ButtonType
 	}{
-		{name: "when frame is 0, nothing is pressed", loads: 1, want: nil},
-		{name: "when frame is 1, nothing is pressed", loads: 2, want: nil},
-		{name: "when frame is 2, A and RIGHT are pressed", loads: 3, want: []domain.ButtonType{domain.ButtonTypeA, domain.ButtonTypeRight}},
-		{name: "when frame is 3, step with 0 frames is skipped and START is pressed", loads: 4, want: []domain.ButtonType{domain.ButtonTypeStart}},
-		{name: "when frame is after script, nothing is pressed", loads: 5, want: nil},
+		{name: "when script is nil, nothing is pressed", script: nil, loads: 1, want: nil},
+		{name: "when frame is 0, nothing is pressed", script: script, loads: 1, want: nil},
+		{name: "when frame is 1, nothing is pressed", script: script, loads: 2, want: nil},
+		{name: "when frame is 2, A and RIGHT are pressed", script: script, loads: 3, want: []domain.ButtonType{domain.ButtonTypeA, domain.ButtonTypeRight}},
+		{name: "when frame is 3, step with 0 frames is skipped and START is pressed", script: script, loads: 4, want: []domain.ButtonType{domain.ButtonTypeStart}},
+		{name: "when frame is after script, nothing is pressed", script: script, loads: 5, want: nil},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			pad := headless.NewScriptPad(script)
+			pad := headless.NewScriptPad(test.script)
 			for i := 0; i < test.loads; i++ {
 				if err := pad.Load(); err != nil {
 					t.Fatalf("unexpected error; %v", err)
@@ -113,30 +128,45 @@ func TestScriptPad(t *testing.T) {
 	}
 }
 
-func TestScriptPadWithNilScript(t *testing.T) {
-	pad := headless.NewScriptPad(nil)
-	if err := pad.Load(); err != nil {
-		t.Fatalf("unexpected error; %v", err)
-	}
-	for _, b := range domain.ButtonList {
-		if pad.IsPressed(b) {
-			t.Errorf("wrong pressed\nwant:%v\ngot :%v (button: %v)", false, true, b)
-		}
-	}
-}
-
 func TestRenderer(t *testing.T) {
-	var frames []int
-	r := headless.NewRenderer(func(frame int, s *domain.Screen) error {
-		frames = append(frames, frame)
-		return nil
-	})
-	for i := 0; i < 3; i++ {
-		if err := r.Render(&domain.Screen{}); err != nil {
-			t.Fatalf("unexpected error; %v", err)
-		}
+	tests := []struct {
+		name       string
+		onFrameErr error
+		renders    int
+		withNil    bool
+		wantFrames []int
+		wantErr    string
+	}{
+		{name: "when onFrame is set, it is called with frame numbers from 1", renders: 3, wantFrames: []int{1, 2, 3}},
+		{name: "when onFrame is nil, only frames are counted", renders: 2, withNil: true},
+		{name: "when onFrame returns error, return wrapped error", renders: 1, onFrameErr: errors.New("boom"), wantFrames: []int{1}, wantErr: "failed to handle frame; frame: 1: boom"},
 	}
-	if !reflect.DeepEqual(frames, []int{1, 2, 3}) || r.Frame() != 3 {
-		t.Errorf("wrong frames\nwant:%v\ngot :%v (Frame(): %v)", []int{1, 2, 3}, frames, r.Frame())
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var frames []int
+			var onFrame func(int, *domain.Screen) error
+			if !test.withNil {
+				onFrame = func(frame int, s *domain.Screen) error {
+					frames = append(frames, frame)
+					return test.onFrameErr
+				}
+			}
+			r := headless.NewRenderer(onFrame)
+			var err error
+			for i := 0; i < test.renders; i++ {
+				err = r.Render(&domain.Screen{})
+			}
+			if test.wantErr != "" {
+				if err == nil || err.Error() != test.wantErr {
+					t.Errorf("wrong error\nwant:%v\ngot :%v", test.wantErr, err)
+				}
+			} else if err != nil {
+				t.Fatalf("unexpected error; %v", err)
+			}
+			if !reflect.DeepEqual(frames, test.wantFrames) || r.Frame() != test.renders {
+				t.Errorf("wrong frames\nwant:%v (Frame(): %v)\ngot :%v (Frame(): %v)", test.wantFrames, test.renders, frames, r.Frame())
+			}
+		})
 	}
 }

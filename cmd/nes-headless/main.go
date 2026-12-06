@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"nes-go/pkg/domain"
@@ -36,7 +37,7 @@ func run() error {
 	log.SetLogLevel(log.LevelInfo)
 
 	if flag.NArg() < 1 {
-		return fmt.Errorf("usage: nes-headless [flags] <ROMファイルのパス>")
+		return errors.New("failed to run, rom path is not specified; usage: nes-headless [flags] <ROMファイルのパス>")
 	}
 	romPath := flag.Arg(0)
 
@@ -49,14 +50,14 @@ func run() error {
 		script, err = headless.ParseScript(f)
 		_ = f.Close()
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to parse input script; path: %v: %w", *input, err)
 		}
 		if *frames == 0 {
 			*frames = script.TotalFrames()
 		}
 	}
 	if *frames <= 0 {
-		return fmt.Errorf("frames is not specified")
+		return fmt.Errorf("failed to run, frames is not specified; frames: %v", *frames)
 	}
 
 	shotSet, err := parseIntSet(*shots, 10)
@@ -75,7 +76,7 @@ func run() error {
 		}
 		path := filepath.Join(*out, fmt.Sprintf("frame%06d.png", frame))
 		if err := headless.SavePNG(path, s); err != nil {
-			return err
+			return fmt.Errorf("failed to save screenshot: %w", err)
 		}
 		values := make([]string, 0, len(watchAddrs))
 		for _, a := range watchAddrs {
@@ -125,7 +126,7 @@ func parseIntList(s string, base int) ([]int, error) {
 		}
 		v, err := strconv.ParseInt(f, base, 32)
 		if err != nil {
-			return nil, fmt.Errorf("invalid number; value: %#v: %w", f, err)
+			return nil, fmt.Errorf("failed to parse number; value: %#v: %w", f, err)
 		}
 		list = append(list, int(v))
 	}

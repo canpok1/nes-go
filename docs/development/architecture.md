@@ -38,7 +38,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
    │             └──────────────────────────────→ pkg/impl/component
    ├────→ pkg/frontend ──→ ebiten
    │            └────────────────────────────────────────────────────→ pkg/domain, pkg/log
-   └────→ pkg/headless ──────────────────────────────────────────────→ pkg/domain, pkg/log
+   └────→ pkg/headless ──────────────────────────────────────────────→ pkg/domain
 ```
 
 - `pkg/domain` は標準ライブラリと `pkg/log` だけに依存している。ebiten にも `pkg/impl` にも依存しない
@@ -67,7 +67,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2` のように **domain の interface 型を返す** |
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`）。コンストラクタは domain の interface 型を返す |
-| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる |
+| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー

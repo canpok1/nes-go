@@ -76,7 +76,7 @@ func (s *Script) TotalFrames() int {
 	return total
 }
 
-// ButtonsAt ... frame（0始まり）で押しているボタン。スクリプトの後ろは何も押さない
+// ButtonsAt ... スクリプトの frame（0始まり）で押しているボタン。スクリプトの後ろは何も押さない
 func (s *Script) ButtonsAt(frame int) []domain.ButtonType {
 	for _, step := range s.Steps {
 		if frame < step.Frames {
@@ -98,7 +98,8 @@ func parseButton(s string) (domain.ButtonType, bool) {
 
 // ScriptPad ... 入力スクリプトどおりにボタンを押すパッド（domain.Pad の実装）
 //
-// NES は1フレームに1回 Load を呼ぶので、Load の回数をフレーム数として数える
+// NES は各フレームを描いた直後に Load を呼び、次のフレームのぶんの入力を読む。
+// そのため最初のフレームは何も押しておらず、スクリプトの0フレーム目は2フレーム目（Renderer.Frame() が 1 から 2 になる間）に効く
 type ScriptPad struct {
 	script  *Script
 	frame   int
