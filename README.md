@@ -11,7 +11,7 @@ xattr -d com.apple.quarantine ./nes-go
 ./nes-go <ROMファイルのパス>
 ```
 
-PR のビルド結果は、Actions の実行結果ページの Artifacts（`nes-go-macos`）からも取得できます。
+ブランチ（main・作業ブランチ）へ push するたびにスナップショットもビルドされ、Actions の実行結果ページの Artifacts（`nes-go-macos`）から取得できます。
 
 ## リリース手順
 

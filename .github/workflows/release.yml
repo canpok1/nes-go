@@ -1,11 +1,19 @@
 name: release
 
+# - v* タグの push: GitHub Release にバイナリを登録する
+# - ブランチ（main・作業ブランチ）の push / 手動実行: スナップショットをビルドして Artifacts に添付する
+#   PR のチェックにも、PR ブランチへの push で走ったこの結果が表示される
 on:
   push:
+    branches:
+      - "**"
     tags:
       - "v*"
-  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: write
@@ -34,7 +42,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Snapshot build (PR / manual)
+      - name: Snapshot build (branch push / manual)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: goreleaser/goreleaser-action@v7
         with:
