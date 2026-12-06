@@ -98,8 +98,8 @@ $0478	DMATests	Implicit DMA Abort	FAIL(1)
 $0465	APUTiming	Length Counter	PASS
 $0466	APUTiming	Length Table	PASS
 $0467	APUTiming	Frame Counter IRQ	FAIL(6)
-$0468	APUTiming	Frame Counter 4-step	FAIL(4)
-$0469	APUTiming	Frame Counter 5-step	FAIL(2)
+$0468	APUTiming	Frame Counter 4-step	PASS
+$0469	APUTiming	Frame Counter 5-step	PASS
 $046A	APUTiming	Delta Modulation Channel	FAIL(19)
 $045C	APUTiming	APU Register Activation	FAIL(1)
 $045F	APUTiming	Controller Strobing	FAIL(3)

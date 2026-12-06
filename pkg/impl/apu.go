@@ -125,8 +125,8 @@ func (a *APU) WriteRegister(addr domain.Address, data byte) {
 		a.updateIRQ()
 	case 0x4017:
 		// APU は命令単位で進むので、いまの a.cycles は書き込んだ命令の頭のサイクル。
-		// 遅れの奇偶は、いちばん使われる STA $4017（abs、4 サイクル目に書く）を想定して、頭から 3 サイクル後で決める
-		a.frameCounter.Write(data, (a.cycles+3)%2 == 1)
+		// 書き込みのサイクルは、いちばん使われる STA $4017（abs、4 サイクル目に書く）を想定して、頭から 3 サイクル後とする
+		a.frameCounter.Write(data, isGetCycle(a.cycles+3))
 		a.updateIRQ()
 	}
 }
@@ -239,4 +239,15 @@ func (a *APU) updateIRQ() {
 	if a.bus != nil {
 		a.bus.SendIRQ(active)
 	}
+}
+
+// isGetCycle ... 電源投入から数えた CPU サイクル c が get サイクル（APU サイクルの前半）か。
+// 実機は電源投入ごとに 2 通りのどちらかにそろうが、ここでは偶数を get とする（Bus の OAMDMA も同じ前提）
+func isGetCycle(c uint64) bool {
+	return c%2 == 0
+}
+
+// CPUCycles ... 電源投入から進めた CPU サイクル数。APU は命令単位で進むので、いま実行している命令の頭のサイクルにあたる
+func (a *APU) CPUCycles() uint64 {
+	return a.cycles
 }

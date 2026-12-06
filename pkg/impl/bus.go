@@ -201,7 +201,7 @@ func (b *Bus) WriteByCPU(addr domain.Address, data byte) error {
 		if err := b.ppu.WriteRegisters(addr, data); err != nil {
 			return fmt.Errorf(": %w", err)
 		}
-		b.stallCycles += 513
+		b.stallCycles += b.oamDMACycles()
 		return nil
 	}
 
@@ -358,6 +358,20 @@ func (b *Bus) TakeStallCycles() int {
 	c := b.stallCycles
 	b.stallCycles = 0
 	return c
+}
+
+// oamDMACycles ... OAMDMA で CPU が止まるサイクル数。止まるのは書き込みの次のサイクルで、そこが get サイクルなら
+// 読み出しを get サイクルにそろえる 1 サイクルが入って 514、put サイクルなら 513（DMA のページ）。
+// get と put の区別は APU と同じ isGetCycle で決める。
+// 書き込みは STA $4014（abs、4 サイクル目に書く）を想定し、命令の頭から 3 サイクル後とする
+func (b *Bus) oamDMACycles() int {
+	if b.apu == nil {
+		return 513
+	}
+	if isGetCycle(b.apu.CPUCycles() + 4) {
+		return 514
+	}
+	return 513
 }
 
 // AddStallCycles ... CPU を止めるサイクル数を足す（DMC がサンプルを読むときの DMA）
