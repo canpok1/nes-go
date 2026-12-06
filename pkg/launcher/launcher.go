@@ -79,8 +79,9 @@ type View struct {
 // Launcher ... ROM を選ぶメニューと、選んだ ROM を動かす Machine を受け持つ。
 // メソッドはすべてフロントエンドのゲームループ（1つの goroutine）から呼ぶ
 type Launcher struct {
-	opts   Options
-	config *Config
+	opts         Options
+	config       *Config
+	configBroken bool // 設定ファイルを読めなかった。直せるよう、上書きしない
 
 	session *session
 	visible bool
@@ -96,7 +97,8 @@ func New(opts Options) *Launcher {
 	if opts.ConfigPath != "" {
 		c, err := LoadConfig(opts.ConfigPath)
 		if err != nil {
-			log.Warn("failed to load config, use empty config: %v", err)
+			log.Warn("failed to load config, use empty config and do not save it: %v", err)
+			l.configBroken = true
 		}
 		l.config = c
 	}
@@ -138,8 +140,8 @@ func (l *Launcher) Open(romPath string) error {
 	if abs, err := filepath.Abs(romPath); err == nil {
 		romPath = abs
 	}
-	l.stopSession()
 
+	// 開けなかったときに動いている ROM へ戻れるよう、先に新しい ROM を読んでから前の ROM を止める
 	s := newSession(romPath)
 	m := l.opts.NewMachine(l.opts.Pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
 	if err := m.Setup(romPath); err != nil {
@@ -151,6 +153,7 @@ func (l *Launcher) Open(romPath string) error {
 		l.showMenu()
 		return fmt.Errorf("failed to open rom; path: %v: %w", romPath, err)
 	}
+	l.stopSession()
 	log.Info("rom: %v", romPath)
 	s.start(m)
 	l.session = s
@@ -379,7 +382,7 @@ func (l *Launcher) stopSession() {
 }
 
 func (l *Launcher) saveConfig() {
-	if l.opts.ConfigPath == "" {
+	if l.opts.ConfigPath == "" || l.configBroken {
 		return
 	}
 	if err := l.config.Save(l.opts.ConfigPath); err != nil {
@@ -425,7 +428,7 @@ func (l *Launcher) mainPage() *page {
 		if l.session != nil {
 			p.title = "nes-go - " + filepath.Base(l.session.romPath)
 			p.add("Resume", l.hideMenu)
-			p.add("Reset (restart this ROM)", l.openAction(l.session.romPath))
+			p.add("Power cycle (restart this ROM)", l.openAction(l.session.romPath))
 		}
 		if len(l.config.RecentROMs) > 0 {
 			p.add("Recent ROMs", func() { l.push(l.recentPage()) })

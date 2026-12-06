@@ -49,15 +49,12 @@ func main() {
 		}
 	}
 
-	app, err := frontend.NewApp(
+	app := frontend.NewApp(
 		SCALE,
 		"nes-go",
 		ENABLE_DEBUG_PRINT,
 		audioPlayer == nil,
 	)
-	if err != nil {
-		panic(err)
-	}
 
 	pad2 := makePad2()
 	newMachine := func(pad1 domain.Pad, renderer domain.Renderer) launcher.Machine {

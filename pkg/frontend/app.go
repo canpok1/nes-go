@@ -1,7 +1,6 @@
 package frontend
 
 import (
-	"errors"
 	"fmt"
 	"image/color"
 	"io/fs"
@@ -48,20 +47,14 @@ type App struct {
 	title    string
 	scale    float64
 
-	cursorX, cursorY int // 前のゲームループでのマウスの位置
+	cursorX, cursorY int              // 前のゲームループでのマウスの位置
+	wheel            wheelAccumulator // ホイールの回転
 }
 
-// NewApp ... scale はウィンドウの大きさ（NES の解像度の何倍か）。waitFrame は NewRenderer と同じ
-func NewApp(scale float64, title string, enableDebugPrint bool, waitFrame bool) (*App, error) {
-	r, err := NewRenderer(scale, title, enableDebugPrint, waitFrame)
-	if err != nil {
-		return nil, fmt.Errorf(": %w", err)
-	}
-	rr, ok := r.(*Renderer)
-	if !ok {
-		return nil, errors.New("failed to make app, renderer is not *frontend.Renderer")
-	}
-	return &App{renderer: rr, title: title, scale: scale}, nil
+// NewApp ... scale はウィンドウの大きさ（NES の解像度の何倍か）。waitFrame は NewRenderer と同じ。
+// App は domain の interface の実装ではなく、cmd が Renderer() と Run() を呼ぶので、具象型のポインタを返す
+func NewApp(scale float64, title string, enableDebugPrint bool, waitFrame bool) *App {
+	return &App{renderer: newRenderer(scale, title, enableDebugPrint, waitFrame), title: title, scale: scale}
 }
 
 // Renderer ... ゲームの画面の描き先。launcher.Options の Renderer に渡す
@@ -95,6 +88,9 @@ func (a *App) Update() error {
 	}
 	if l.MenuVisible() {
 		a.updateMenu(l)
+	} else {
+		// メニューを開いた瞬間に、動かしていないマウスがカーソルを奪わないよう、閉じているあいだも位置を覚えておく
+		a.moved(ebiten.CursorPosition())
 	}
 
 	if l.QuitRequested() {
@@ -118,21 +114,47 @@ func (a *App) updateMenu(l *launcher.Launcher) {
 	}
 
 	// マウス：重ねた行にカーソルを合わせ、クリックで選ぶ。ホイールで上下に動かす
-	if _, wy := ebiten.Wheel(); wy > 0 {
+	switch a.wheel.add(ebiten.Wheel()) {
+	case 1:
 		l.Press(launcher.KeyUp)
-	} else if wy < 0 {
+	case -1:
 		l.Press(launcher.KeyDown)
 	}
-	_, y := ebiten.CursorPosition()
-	row := (y - menuItemTop) / lineHeight
-	if y < menuItemTop {
-		row = -1
-	}
+	x, y := ebiten.CursorPosition()
+	row := menuRow(y)
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		l.Click(row)
-	} else if a.moved(ebiten.CursorPosition()) {
+	} else if a.moved(x, y) {
 		l.Point(row)
 	}
+}
+
+// menuRow ... 論理的な画面の y 座標が、メニューの見えている範囲の何行目か（項目より上なら -1）
+func menuRow(y int) int {
+	if y < menuItemTop {
+		return -1
+	}
+	return (y - menuItemTop) / lineHeight
+}
+
+// wheelAccumulator ... ホイールの回転を足し合わせ、1 段ぶん回るたびに 1 行動かす。
+// トラックパッドは小さな値を何フレームも続けて送るので、値が来るたびに動かすと速すぎるため
+type wheelAccumulator struct {
+	sum float64
+}
+
+// add ... 回転を足し、1 段ぶん上へ回ったら 1、下へ回ったら -1、どちらでもなければ 0 を返す
+func (w *wheelAccumulator) add(_, dy float64) int {
+	w.sum += dy
+	switch {
+	case w.sum >= 1:
+		w.sum = 0
+		return 1
+	case w.sum <= -1:
+		w.sum = 0
+		return -1
+	}
+	return 0
 }
 
 // moved ... マウスが前のゲームループから動いたか（動いていないのにキーで動かしたカーソルを奪わないため）
@@ -241,6 +263,9 @@ func truncateRight(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
+	if n <= 3 {
+		return s[:n]
+	}
 	return s[:n-3] + "..."
 }
 
@@ -248,6 +273,9 @@ func truncateRight(s string, n int) string {
 func truncateLeft(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	if n <= 3 {
+		return s[len(s)-n:]
 	}
 	return "..." + s[len(s)-(n-3):]
 }

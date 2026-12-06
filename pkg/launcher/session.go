@@ -50,7 +50,7 @@ func (r *gatedRenderer) Run() error {
 // Render ...
 func (r *gatedRenderer) Render(screen *domain.Screen) error {
 	if err := r.inner.Render(screen); err != nil {
-		return fmt.Errorf(": %w", err)
+		return fmt.Errorf("failed to render: %w", err)
 	}
 	return r.s.waitWhilePaused()
 }

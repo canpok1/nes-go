@@ -10,7 +10,7 @@
   sudo apt-get install -y libgl1-mesa-dev xorg-dev
   ```
 
-- エミュレータ本体（`pkg/domain`・`pkg/impl` 配下・`test/`）は ebiten に依存しないので、`make test-core` なら C コンパイラも上のパッケージも要らない
+- ebiten を使う `pkg/frontend` と `cmd` 以外（エミュレータ本体の `pkg/domain`・`pkg/impl` 配下、`pkg/headless`・`pkg/launcher`・`test/` など）は ebiten に依存しないので、`make test-core` なら C コンパイラも上のパッケージも要らない
 
 ## よく使うコマンド
 

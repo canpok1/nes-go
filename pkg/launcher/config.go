@@ -43,8 +43,13 @@ func (c *Config) Save(path string) error {
 	if err != nil {
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		return fmt.Errorf("failed to write config; path: %v: %w", path, err)
+	// 書いている途中で落ちても壊れないよう、別のファイルに書いてから置き換える
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return fmt.Errorf("failed to write config; path: %v: %w", tmp, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("failed to replace config; path: %v: %w", path, err)
 	}
 	return nil
 }

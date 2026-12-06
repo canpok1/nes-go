@@ -83,23 +83,46 @@ func TestListDir(t *testing.T) {
 }
 
 func TestListFiles(t *testing.T) {
-	dir := t.TempDir()
-	makeTree(t, dir, "sub/", "sub/in.nes", "a.nes")
-	ents, err := launcher.ListFiles(dir, ".nes")
-	if err != nil {
-		t.Fatalf("failed to list\nerr: %v", err)
+	tests := []struct {
+		name      string
+		files     []string
+		dir       string // t.TempDir() からの相対パス
+		wantNames []string
+		wantErr   bool
+	}{
+		{
+			name:      "when dir has sub folder, list only files in dir",
+			files:     []string{"sub/", "sub/in.nes", "a.nes"},
+			dir:       ".",
+			wantNames: []string{"a.nes"},
+		},
+		{
+			name:    "when dir does not exist, return error",
+			dir:     "missing",
+			wantErr: true,
+		},
 	}
-	want := []string{"a.nes"}
-	if got := names(ents); !reflect.DeepEqual(got, want) {
-		t.Errorf("wrong entries\ngot : %#v\nwant: %#v", got, want)
-	}
-	if ents[0].Path != filepath.Join(dir, "a.nes") {
-		t.Errorf("wrong path\ngot : %#v\nwant: %#v", ents[0].Path, filepath.Join(dir, "a.nes"))
-	}
-}
 
-func TestListDirError(t *testing.T) {
-	if _, err := launcher.ListDir(filepath.Join(t.TempDir(), "missing"), ".nes"); err == nil {
-		t.Errorf("wrong error\ngot : nil\nwant: error")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			makeTree(t, root, tt.files...)
+			dir := filepath.Join(root, tt.dir)
+			ents, err := launcher.ListFiles(dir, ".nes")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("wrong error\nwantErr: %v\ngot    : %v", tt.wantErr, err)
+			}
+			if tt.wantErr {
+				return
+			}
+			if got := names(ents); !reflect.DeepEqual(got, tt.wantNames) {
+				t.Errorf("wrong entries\ngot : %#v\nwant: %#v", got, tt.wantNames)
+			}
+			for _, e := range ents {
+				if e.Path != filepath.Join(dir, e.Name) {
+					t.Errorf("wrong path\ngot : %#v\nwant: %#v", e.Path, filepath.Join(dir, e.Name))
+				}
+			}
+		})
 	}
 }

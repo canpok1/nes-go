@@ -81,7 +81,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 ## 実行フロー
 
 1. `cmd/nes-go/main.go` が `frontend.App`（ウィンドウ）・`Pad`・`AudioSink`（`ENABLE_AUDIO` のとき）と、`Bus`・`CPU`・`PPU`・`APU` を組み立てて `domain.NES` を作る関数（`launcher.MachineFactory`）を作り、`launcher.Launcher` に渡す。引数に ROM があれば `Launcher.Open` ですぐに動かし、`App.Run` で ebiten のゲームループを始める（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
-    - ROM を開くたびに（メニューで選ぶ・ドラッグ&ドロップ・Reset）、`Launcher` は動いている NES を止めてから、`MachineFactory` で新しい `domain.NES` を作って `Setup` し、goroutine で `Run1Cycle` を回す。`AudioSink`（audio.Context はプロセスに1つ）と `Pad` は使い回す
+    - ROM を開くたびに（メニューで選ぶ・ドラッグ&ドロップ・Power cycle）、`Launcher` は動いている NES を止めてから、`MachineFactory` で新しい `domain.NES` を作って `Setup` し、goroutine で `Run1Cycle` を回す。`AudioSink`（audio.Context はプロセスに1つ）と `Pad` は使い回す
     - メニューを開いているあいだは、`Launcher` が `Renderer` を包んだもの（`gatedRenderer`）が、フレームを渡したあとで待つので NES が一時停止する。止めるときは待っている `Render` がエラーを返し、goroutine が終わる。`Run1Cycle` のエラーや panic は goroutine の中で受け止め、メニューにメッセージを出す
     - `NES.Run`（goroutine で `Run1Cycle` を回し、メインの goroutine で `Renderer.Run` を呼ぶ）は `cmd/nes-go` では使わない
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ

@@ -28,6 +28,9 @@ func (m *fakeMachine) Setup(romPath string) error {
 	if _, err := os.Stat(romPath); err != nil {
 		return err
 	}
+	if filepath.Base(romPath) == "broken.nes" {
+		return errors.New("broken rom")
+	}
 	m.romPath = romPath
 	return nil
 }
@@ -151,67 +154,159 @@ func TestLauncherMainMenu(t *testing.T) {
 }
 
 func TestLauncherOpen(t *testing.T) {
-	dir := t.TempDir()
-	makeTree(t, dir, "a.nes", "b.nes")
-	f := &fakeFactory{}
-	l := newLauncher(t, dir, f, &launcher.Config{RecentROMs: []string{filepath.Join(dir, "b.nes")}})
+	tests := []struct {
+		name         string
+		recent       []string // 設定に保存しておく最近使った ROM（dir からの相対パス）
+		first        string   // 先に開いておく ROM（空なら開かない）
+		open         string   // 開く ROM
+		wantErr      bool
+		wantROM      string // 開いたあとに動いている ROM（空なら動いていない）
+		wantVisible  bool
+		wantMessage  bool
+		wantRecent   []string
+		wantFirstRun bool // 先に開いた ROM が止まらずに残っているか
+	}{
+		{
+			name:       "when rom exists, run it, hide menu and save it as recent",
+			recent:     []string{"b.nes"},
+			open:       "a.nes",
+			wantROM:    "a.nes",
+			wantRecent: []string{"a.nes", "b.nes"},
+		},
+		{
+			name:        "when rom does not exist, show message and remove it from recent",
+			recent:      []string{"gone.nes"},
+			open:        "gone.nes",
+			wantErr:     true,
+			wantVisible: true,
+			wantMessage: true,
+			wantRecent:  []string{},
+		},
+		{
+			name:       "when another rom is opened, stop the previous one and run the new one",
+			first:      "a.nes",
+			open:       "b.nes",
+			wantROM:    "b.nes",
+			wantRecent: []string{"b.nes", "a.nes"},
+		},
+		{
+			name:         "when rom cannot be opened while another rom is running, keep the running one",
+			first:        "a.nes",
+			open:         "broken.nes",
+			wantErr:      true,
+			wantROM:      "a.nes",
+			wantVisible:  true,
+			wantMessage:  true,
+			wantRecent:   []string{"a.nes"},
+			wantFirstRun: true,
+		},
+	}
 
-	if err := l.Open(filepath.Join(dir, "a.nes")); err != nil {
-		t.Fatalf("failed to open\nerr: %v", err)
-	}
-	m := f.last()
-	waitFrames(t, m, 3)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			makeTree(t, dir, "a.nes", "b.nes", "broken.nes")
+			abs := func(names []string) []string {
+				out := []string{}
+				for _, n := range names {
+					out = append(out, filepath.Join(dir, n))
+				}
+				return out
+			}
+			f := &fakeFactory{}
+			l := newLauncher(t, dir, f, &launcher.Config{RecentROMs: abs(tt.recent)})
 
-	if l.MenuVisible() {
-		t.Errorf("wrong visibility\ngot : true\nwant: false")
-	}
-	if got, want := l.ROMPath(), filepath.Join(dir, "a.nes"); got != want {
-		t.Errorf("wrong rom path\ngot : %#v\nwant: %#v", got, want)
-	}
-	if _, ok := m.pad.(nopPad); !ok {
-		t.Errorf("wrong pad\ngot : %#v\nwant: the pad given to New", m.pad)
-	}
+			var first *fakeMachine
+			if tt.first != "" {
+				if err := l.Open(filepath.Join(dir, tt.first)); err != nil {
+					t.Fatal(err)
+				}
+				first = f.last()
+				waitFrames(t, first, 3)
+			}
 
-	// 開いた ROM が最近使った ROM の先頭に入り、ファイルに保存される
-	saved, err := launcher.LoadConfig(filepath.Join(dir, "config.json"))
-	if err != nil {
-		t.Fatal(err)
+			err := l.Open(filepath.Join(dir, tt.open))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("wrong error\nwantErr: %v\ngot    : %v", tt.wantErr, err)
+			}
+			if tt.wantROM == "" {
+				if l.Running() {
+					t.Errorf("wrong running\ngot : true\nwant: false")
+				}
+			} else if got, want := l.ROMPath(), filepath.Join(dir, tt.wantROM); got != want {
+				t.Errorf("wrong rom path\ngot : %#v\nwant: %#v", got, want)
+			}
+			if l.MenuVisible() != tt.wantVisible {
+				t.Errorf("wrong visibility\ngot : %v\nwant: %v", l.MenuVisible(), tt.wantVisible)
+			}
+			if got := l.View(20).Message != ""; got != tt.wantMessage {
+				t.Errorf("wrong message\ngot : %#v\nwant message: %v", l.View(20).Message, tt.wantMessage)
+			}
+			saved, err := launcher.LoadConfig(filepath.Join(dir, "config.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := append([]string{}, saved.RecentROMs...); !reflect.DeepEqual(got, abs(tt.wantRecent)) {
+				t.Errorf("wrong saved recent\ngot : %#v\nwant: %#v", got, abs(tt.wantRecent))
+			}
+			if first != nil {
+				if tt.wantFirstRun {
+					// メニューを閉じると、先に開いた ROM の続きが動く
+					l.Press(launcher.KeyBack)
+					waitFrames(t, first, first.frames.Load()+3)
+				} else if !isStopped(first) {
+					t.Errorf("wrong state of first machine\ngot : running\nwant: stopped")
+				}
+			}
+			if tt.wantROM != "" && !tt.wantVisible {
+				m := f.last()
+				waitFrames(t, m, 3)
+				if _, ok := m.pad.(nopPad); !ok {
+					t.Errorf("wrong pad\ngot : %#v\nwant: the pad given to New", m.pad)
+				}
+			}
+		})
 	}
-	wantRecent := []string{filepath.Join(dir, "a.nes"), filepath.Join(dir, "b.nes")}
-	if !reflect.DeepEqual(saved.RecentROMs, wantRecent) {
-		t.Errorf("wrong saved recent\ngot : %#v\nwant: %#v", saved.RecentROMs, wantRecent)
-	}
-
-	// 別の ROM を開くと、前の Machine は止まる
-	if err := l.Open(filepath.Join(dir, "b.nes")); err != nil {
-		t.Fatalf("failed to open\nerr: %v", err)
-	}
-	if !isStopped(m) {
-		t.Errorf("wrong state of previous machine\ngot : running\nwant: stopped")
-	}
-	waitFrames(t, f.last(), 3)
 }
 
-func TestLauncherOpenMissing(t *testing.T) {
-	dir := t.TempDir()
-	missing := filepath.Join(dir, "gone.nes")
-	l := newLauncher(t, dir, &fakeFactory{}, &launcher.Config{RecentROMs: []string{missing}})
+func TestLauncherBrokenConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string // 開いたあとのファイルの中身
+	}{
+		{
+			name:    "when config file is broken, do not overwrite it",
+			content: "{",
+			want:    "{",
+		},
+	}
 
-	if err := l.Open(missing); err == nil {
-		t.Fatalf("wrong error\ngot : nil\nwant: error")
-	}
-	if l.Running() || !l.MenuVisible() {
-		t.Errorf("wrong state\nrunning: %v, visible: %v\nwant   : not running, visible", l.Running(), l.MenuVisible())
-	}
-	if l.View(20).Message == "" {
-		t.Errorf("wrong message\ngot : empty\nwant: error message")
-	}
-	// 無くなったファイルは最近使った ROM から外す
-	if got := l.Config().RecentROMs; len(got) != 0 {
-		t.Errorf("wrong recent\ngot : %#v\nwant: empty", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			makeTree(t, dir, "a.nes")
+			path := filepath.Join(dir, "config.json")
+			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			l := newLauncher(t, dir, &fakeFactory{}, nil)
+			if err := l.Open(filepath.Join(dir, "a.nes")); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != tt.want {
+				t.Errorf("wrong config file\ngot : %#v\nwant: %#v", string(b), tt.want)
+			}
+		})
 	}
 }
 
+// TestLauncherPause は、ゲーム中にメニューを開いて閉じる操作を順に確かめる。
+// ケースは前のケースの状態を引き継ぐ（メニューの開け閉めの続きを確かめるため）
 func TestLauncherPause(t *testing.T) {
 	dir := t.TempDir()
 	makeTree(t, dir, "a.nes")
@@ -220,48 +315,68 @@ func TestLauncherPause(t *testing.T) {
 	if err := l.Open(filepath.Join(dir, "a.nes")); err != nil {
 		t.Fatal(err)
 	}
-	m := f.last()
-	waitFrames(t, m, 3)
+	first := f.last()
+	waitFrames(t, first, 3)
 
-	// ゲーム中に Esc でメニューを開くと一時停止する
-	l.Press(launcher.KeyBack)
-	if !l.MenuVisible() {
-		t.Fatalf("wrong visibility\ngot : false\nwant: true")
-	}
-	if !isStopped(m) {
-		t.Errorf("wrong state\ngot : running\nwant: paused")
-	}
-	wantItems := []string{"Resume", "Reset (restart this ROM)", "Recent ROMs", "Browse files...", "Quit"}
-	if got := l.View(20).Items; !reflect.DeepEqual(got, wantItems) {
-		t.Errorf("wrong items\ngot : %#v\nwant: %#v", got, wantItems)
+	tests := []struct {
+		name           string
+		keys           []launcher.Key
+		wantVisible    bool
+		wantItems      []string // メニューを開いているときの項目
+		wantNewMachine bool     // 新しい Machine で開き直したか
+	}{
+		{
+			name:        "when esc is pressed in game, open menu and pause",
+			keys:        []launcher.Key{launcher.KeyBack},
+			wantVisible: true,
+			wantItems:   []string{"Resume", "Power cycle (restart this ROM)", "Recent ROMs", "Browse files...", "Quit"},
+		},
+		{
+			name:        "when esc is pressed in menu, close it and resume",
+			keys:        []launcher.Key{launcher.KeyBack},
+			wantVisible: false,
+		},
+		{
+			name:        "when resume is chosen, close menu and resume",
+			keys:        []launcher.Key{launcher.KeyBack, launcher.KeyEnter},
+			wantVisible: false,
+		},
+		{
+			name:           "when power cycle is chosen, open the rom again with a new machine",
+			keys:           []launcher.Key{launcher.KeyBack, launcher.KeyDown, launcher.KeyEnter},
+			wantVisible:    false,
+			wantNewMachine: true,
+		},
 	}
 
-	// もう一度 Esc で閉じると再開する
-	l.Press(launcher.KeyBack)
-	if l.MenuVisible() {
-		t.Fatalf("wrong visibility\ngot : true\nwant: false")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := f.last()
+			for _, k := range tt.keys {
+				l.Press(k)
+			}
+			if l.MenuVisible() != tt.wantVisible {
+				t.Fatalf("wrong visibility\ngot : %v\nwant: %v", l.MenuVisible(), tt.wantVisible)
+			}
+			m := f.last()
+			if (m != before) != tt.wantNewMachine {
+				t.Fatalf("wrong machine\nnew : %v\nwant: %v", m != before, tt.wantNewMachine)
+			}
+			if tt.wantNewMachine && !isStopped(before) {
+				t.Errorf("wrong state of previous machine\ngot : running\nwant: stopped")
+			}
+			if tt.wantVisible {
+				if !isStopped(m) {
+					t.Errorf("wrong state\ngot : running\nwant: paused")
+				}
+				if got := l.View(20).Items; !reflect.DeepEqual(got, tt.wantItems) {
+					t.Errorf("wrong items\ngot : %#v\nwant: %#v", got, tt.wantItems)
+				}
+				return
+			}
+			waitFrames(t, m, m.frames.Load()+3)
+		})
 	}
-	waitFrames(t, m, m.frames.Load()+3)
-
-	// Resume でも再開する
-	l.Press(launcher.KeyBack)
-	l.Press(launcher.KeyEnter) // カーソルは先頭の Resume
-	if l.MenuVisible() {
-		t.Fatalf("wrong visibility after resume\ngot : true\nwant: false")
-	}
-	waitFrames(t, m, m.frames.Load()+3)
-
-	// Reset は同じ ROM を新しい Machine で開き直す
-	l.Press(launcher.KeyBack)
-	l.Press(launcher.KeyDown)
-	l.Press(launcher.KeyEnter)
-	if f.last() == m {
-		t.Fatalf("wrong machine\ngot : same machine\nwant: new machine")
-	}
-	if !isStopped(m) {
-		t.Errorf("wrong state of previous machine\ngot : running\nwant: stopped")
-	}
-	waitFrames(t, f.last(), 3)
 }
 
 func TestLauncherMachineStops(t *testing.T) {
@@ -363,57 +478,83 @@ func TestLauncherDrop(t *testing.T) {
 	}
 }
 
+// TestLauncherBrowse は、フォルダをたどって ROM のフォルダを決め、ROM を開くまでの操作を順に確かめる。
+// ケースは前のケースの状態を引き継ぐ（画面の移り変わりを確かめるため）
 func TestLauncherBrowse(t *testing.T) {
 	dir := t.TempDir()
 	makeTree(t, dir, "games/x.nes", "games/deep/", "other.txt", "top.nes")
-	f := &fakeFactory{}
-	l := newLauncher(t, dir, f, nil)
+	l := newLauncher(t, dir, &fakeFactory{}, nil)
+	games := filepath.Join(dir, "games")
 
-	// Browse files... は HomeDir から始まる
-	l.Press(launcher.KeyEnter)
-	v := l.View(20)
-	if v.Title != dir {
-		t.Fatalf("wrong title\ngot : %#v\nwant: %#v", v.Title, dir)
-	}
-	want := []string{"[Use this folder as the ROM folder]", "../", "games/", "top.nes"}
-	if !reflect.DeepEqual(v.Items, want) {
-		t.Fatalf("wrong items\ngot : %#v\nwant: %#v", v.Items, want)
+	tests := []struct {
+		name       string
+		keys       []launcher.Key
+		wantTitle  string // 空なら確かめない
+		wantItems  []string
+		wantROMDir string
+		wantROM    string // 空なら ROM は動いていない
+	}{
+		{
+			name:      "when browse is chosen, list home dir",
+			keys:      []launcher.Key{launcher.KeyEnter},
+			wantTitle: dir,
+			wantItems: []string{"[Use this folder as the ROM folder]", "../", "games/", "top.nes"},
+		},
+		{
+			name:      "when folder is chosen, list it",
+			keys:      []launcher.Key{launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter},
+			wantTitle: games,
+			wantItems: []string{"[Use this folder as the ROM folder]", "../", "deep/", "x.nes"},
+		},
+		{
+			name:      "when parent is chosen, list parent",
+			keys:      []launcher.Key{launcher.KeyDown, launcher.KeyEnter},
+			wantTitle: dir,
+			wantItems: []string{"[Use this folder as the ROM folder]", "../", "games/", "top.nes"},
+		},
+		{
+			name:       "when folder is used as rom folder, list roms in it",
+			keys:       []launcher.Key{launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter, launcher.KeyUp, launcher.KeyUp, launcher.KeyEnter},
+			wantTitle:  "ROM folder: " + games,
+			wantItems:  []string{"[Change folder...]", "x.nes"},
+			wantROMDir: games,
+		},
+		{
+			name:       "when back is pressed, show rom folder in main menu",
+			keys:       []launcher.Key{launcher.KeyBack},
+			wantItems:  []string{"ROM folder: " + games, "Browse files...", "Quit"},
+			wantROMDir: games,
+		},
+		{
+			name:       "when rom in rom folder is chosen, open it",
+			keys:       []launcher.Key{launcher.KeyEnter, launcher.KeyDown, launcher.KeyEnter},
+			wantROMDir: games,
+			wantROM:    filepath.Join(games, "x.nes"),
+		},
 	}
 
-	// フォルダに入る
-	l.Press(launcher.KeyDown)
-	l.Press(launcher.KeyDown)
-	l.Press(launcher.KeyEnter)
-	v = l.View(20)
-	want = []string{"[Use this folder as the ROM folder]", "../", "deep/", "x.nes"}
-	if v.Title != filepath.Join(dir, "games") || !reflect.DeepEqual(v.Items, want) {
-		t.Fatalf("wrong page\ngot : %#v %#v\nwant: %#v %#v", v.Title, v.Items, filepath.Join(dir, "games"), want)
-	}
-
-	// このフォルダを ROM のフォルダにすると、ROM の一覧に移る
-	l.Press(launcher.KeyEnter)
-	if got := l.Config().ROMDir; got != filepath.Join(dir, "games") {
-		t.Errorf("wrong rom dir\ngot : %#v\nwant: %#v", got, filepath.Join(dir, "games"))
-	}
-	v = l.View(20)
-	want = []string{"[Change folder...]", "x.nes"}
-	if !reflect.DeepEqual(v.Items, want) {
-		t.Fatalf("wrong items\ngot : %#v\nwant: %#v", v.Items, want)
-	}
-
-	// 戻るとメインの画面に ROM のフォルダが出ている
-	l.Press(launcher.KeyBack)
-	want = []string{"ROM folder: " + filepath.Join(dir, "games"), "Browse files...", "Quit"}
-	if got := l.View(20).Items; !reflect.DeepEqual(got, want) {
-		t.Fatalf("wrong items\ngot : %#v\nwant: %#v", got, want)
-	}
-
-	// ROM の一覧から開く
-	l.Press(launcher.KeyEnter)
-	l.Press(launcher.KeyDown)
-	l.Press(launcher.KeyEnter)
-	if got := l.ROMPath(); got != filepath.Join(dir, "games", "x.nes") {
-		t.Errorf("wrong rom path\ngot : %#v\nwant: %#v", got, filepath.Join(dir, "games", "x.nes"))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, k := range tt.keys {
+				l.Press(k)
+			}
+			if got := l.Config().ROMDir; got != tt.wantROMDir {
+				t.Errorf("wrong rom dir\ngot : %#v\nwant: %#v", got, tt.wantROMDir)
+			}
+			if got := l.ROMPath(); got != tt.wantROM {
+				t.Errorf("wrong rom path\ngot : %#v\nwant: %#v", got, tt.wantROM)
+			}
+			if tt.wantROM != "" {
+				return
+			}
+			v := l.View(20)
+			if tt.wantTitle != "" && v.Title != tt.wantTitle {
+				t.Errorf("wrong title\ngot : %#v\nwant: %#v", v.Title, tt.wantTitle)
+			}
+			if !reflect.DeepEqual(v.Items, tt.wantItems) {
+				t.Errorf("wrong items\ngot : %#v\nwant: %#v", v.Items, tt.wantItems)
+			}
+		})
 	}
 }
 
@@ -484,36 +625,68 @@ func TestLauncherView(t *testing.T) {
 	}
 }
 
+// TestLauncherMouse は、マウスでカーソルを合わせて選ぶ操作を順に確かめる。ケースは前のケースの状態を引き継ぐ
 func TestLauncherMouse(t *testing.T) {
 	dir := t.TempDir()
 	makeTree(t, dir, "a.nes")
 	l := newLauncher(t, dir, &fakeFactory{}, &launcher.Config{ROMDir: dir})
-	l.View(20)
+	l.View(20) // 見えている行数を決める
 
-	// 項目の無い行は無視する
-	l.Point(10)
-	if got := l.View(20).Cursor; got != 0 {
-		t.Errorf("wrong cursor\ngot : %v\nwant: 0", got)
+	tests := []struct {
+		name       string
+		point      int // Point に渡す行（-1 なら呼ばない）
+		click      int // Click に渡す行（-1 なら呼ばない）
+		wantCursor int
+		wantROM    string
+	}{
+		{name: "when pointed row has no item, keep cursor", point: 10, click: -1, wantCursor: 0},
+		{name: "when pointed row is above items, keep cursor", point: -1, click: -1, wantCursor: 0},
+		{name: "when row with item is pointed, move cursor there", point: 1, click: -1, wantCursor: 1},
+		{name: "when row is clicked, choose it", point: -1, click: 0, wantCursor: 0},
+		{name: "when rom is clicked, open it", point: -1, click: 1, wantROM: filepath.Join(dir, "a.nes")},
 	}
-	l.Point(1)
-	if got := l.View(20).Cursor; got != 1 {
-		t.Errorf("wrong cursor\ngot : %v\nwant: 1", got)
-	}
-	// クリックで選ぶ（ROM folder → a.nes）
-	l.Click(0)
-	l.View(20)
-	l.Click(1)
-	if got := l.ROMPath(); got != filepath.Join(dir, "a.nes") {
-		t.Errorf("wrong rom path\ngot : %#v\nwant: %#v", got, filepath.Join(dir, "a.nes"))
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.point != -1 {
+				l.Point(tt.point)
+			}
+			if tt.click != -1 {
+				l.Click(tt.click)
+			}
+			if got := l.ROMPath(); got != tt.wantROM {
+				t.Errorf("wrong rom path\ngot : %#v\nwant: %#v", got, tt.wantROM)
+			}
+			if tt.wantROM != "" {
+				return
+			}
+			if got := l.View(20).Cursor; got != tt.wantCursor {
+				t.Errorf("wrong cursor\ngot : %v\nwant: %v", got, tt.wantCursor)
+			}
+		})
 	}
 }
 
 func TestLauncherQuit(t *testing.T) {
-	l := newLauncher(t, t.TempDir(), &fakeFactory{}, nil)
-	l.Press(launcher.KeyDown) // Browse files... → Quit
-	l.Press(launcher.KeyEnter)
-	if !l.QuitRequested() {
-		t.Errorf("wrong quit\ngot : false\nwant: true")
+	tests := []struct {
+		name string
+		keys []launcher.Key
+		want bool
+	}{
+		{name: "when quit is chosen, request quit", keys: []launcher.Key{launcher.KeyDown, launcher.KeyEnter}, want: true},
+		{name: "when only cursor is moved, do not request quit", keys: []launcher.Key{launcher.KeyDown}, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLauncher(t, t.TempDir(), &fakeFactory{}, nil)
+			for _, k := range tt.keys {
+				l.Press(k)
+			}
+			if got := l.QuitRequested(); got != tt.want {
+				t.Errorf("wrong quit\ngot : %v\nwant: %v", got, tt.want)
+			}
+		})
 	}
 }
 

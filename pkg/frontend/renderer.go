@@ -34,6 +34,11 @@ type Renderer struct {
 // NewRenderer ... waitFrame が true なら、Render がフレームの時刻まで待ってエミュレータを実機の速さに合わせる。
 // 音を鳴らすとき（AudioPlayer が速さを合わせる）は false にする
 func NewRenderer(scale float64, title string, enableDebugPrint bool, waitFrame bool) (domain.Renderer, error) {
+	return newRenderer(scale, title, enableDebugPrint, waitFrame), nil
+}
+
+// newRenderer ... NewRenderer の中身。App が Renderer の描画（drawFrame）を使うため、具象型で返す
+func newRenderer(scale float64, title string, enableDebugPrint bool, waitFrame bool) *Renderer {
 	return &Renderer{
 		width:            domain.ResolutionWidth,
 		height:           domain.ResolutionHeight,
@@ -42,7 +47,7 @@ func NewRenderer(scale float64, title string, enableDebugPrint bool, waitFrame b
 		imageBuf:         ebiten.NewImage(domain.ResolutionWidth, domain.ResolutionHeight),
 		enableDebugPrint: enableDebugPrint,
 		waitFrame:        waitFrame,
-	}, nil
+	}
 }
 
 // Update ... ebiten.Game の実装。エミュレータは別の goroutine で進むので、ここでは何もしない

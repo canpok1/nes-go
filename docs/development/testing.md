@@ -125,4 +125,4 @@ CPU の正しさは、nestest.nes を実行した結果を、実機相当のエ�
 
 ## Linux での実行
 
-エミュレータ本体（`pkg/domain`・`pkg/impl` 配下・`test/`）は ebiten に依存しないので、画面が無くてもテストできる。GL / X11 の開発ライブラリも無い環境では `make test-core`（cgo なし）で実行する（[contributing.md](./contributing.md)）。
+ebiten を使う `pkg/frontend` と `cmd` 以外（エミュレータ本体の `pkg/domain`・`pkg/impl` 配下、`pkg/headless`・`pkg/launcher`・`test/` など）は ebiten に依存しないので、画面が無くてもテストできる。GL / X11 の開発ライブラリも無い環境では `make test-core`（cgo なし）で実行する（[contributing.md](./contributing.md)）。

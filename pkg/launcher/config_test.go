@@ -54,18 +54,35 @@ func TestLoadConfig(t *testing.T) {
 }
 
 func TestConfigSave(t *testing.T) {
-	// フォルダが無くても作って保存し、読み直すと同じ値になる
-	path := filepath.Join(t.TempDir(), "sub", "config.json")
-	want := launcher.Config{RecentROMs: []string{"/x/y.nes", "/x/z.nes"}, ROMDir: "/x"}
-	if err := want.Save(path); err != nil {
-		t.Fatalf("failed to save\nerr: %v", err)
+	tests := []struct {
+		name   string
+		path   string // t.TempDir() からの相対パス
+		before *string
+	}{
+		{name: "when dir does not exist, make it and save", path: "sub/config.json"},
+		{name: "when file exists, replace it", path: "config.json", before: strPtr(`{"rom_dir":"/old"}`)},
 	}
-	got, err := launcher.LoadConfig(path)
-	if err != nil {
-		t.Fatalf("failed to load\nerr: %v", err)
-	}
-	if !reflect.DeepEqual(*got, want) {
-		t.Errorf("wrong config\ngot : %#v\nwant: %#v", *got, want)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), filepath.FromSlash(tt.path))
+			if tt.before != nil {
+				if err := os.WriteFile(path, []byte(*tt.before), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := launcher.Config{RecentROMs: []string{"/x/y.nes", "/x/z.nes"}, ROMDir: "/x"}
+			if err := want.Save(path); err != nil {
+				t.Fatalf("failed to save\nerr: %v", err)
+			}
+			got, err := launcher.LoadConfig(path)
+			if err != nil {
+				t.Fatalf("failed to load\nerr: %v", err)
+			}
+			if !reflect.DeepEqual(*got, want) {
+				t.Errorf("wrong config\ngot : %#v\nwant: %#v", *got, want)
+			}
+		})
 	}
 }
 
@@ -119,11 +136,24 @@ func TestConfigAddRecent(t *testing.T) {
 }
 
 func TestConfigRemoveRecent(t *testing.T) {
-	c := &launcher.Config{RecentROMs: []string{"/a.nes", "/b.nes", "/c.nes"}}
-	c.RemoveRecent("/b.nes")
-	want := []string{"/a.nes", "/c.nes"}
-	if !reflect.DeepEqual(c.RecentROMs, want) {
-		t.Errorf("wrong recent\ngot : %#v\nwant: %#v", c.RecentROMs, want)
+	tests := []struct {
+		name   string
+		recent []string
+		remove string
+		want   []string
+	}{
+		{name: "when path is in list, remove it", recent: []string{"/a.nes", "/b.nes", "/c.nes"}, remove: "/b.nes", want: []string{"/a.nes", "/c.nes"}},
+		{name: "when path is not in list, keep list", recent: []string{"/a.nes"}, remove: "/x.nes", want: []string{"/a.nes"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &launcher.Config{RecentROMs: tt.recent}
+			c.RemoveRecent(tt.remove)
+			if !reflect.DeepEqual(c.RecentROMs, tt.want) {
+				t.Errorf("wrong recent\ngot : %#v\nwant: %#v", c.RecentROMs, tt.want)
+			}
+		})
 	}
 }
 

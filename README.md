@@ -22,7 +22,7 @@ ROM を指定せずに起動するとメニューが出ます。ROM は次のど
 - 「ROM folder」（ROM のフォルダの `.nes` の一覧）から選ぶ
 - 「Browse files...」でフォルダをたどって選ぶ（「[Use this folder as the ROM folder]」で、いま見ているフォルダを ROM のフォルダにできます）
 
-メニューは上下キーで選び、Enter（またはクリック）で決定、Esc で戻ります。ゲーム中のメニューには「Resume」（再開）と「Reset」（ROM を最初から動かし直す）もあります。最近使った ROM と ROM のフォルダは、OS の設定フォルダ（macOS は `~/Library/Application Support/nes-go/config.json`、Windows は `%AppData%\nes-go\config.json`、Linux は `~/.config/nes-go/config.json`）に保存します。メニューの文字は英数字だけ表示でき、日本語などのファイル名は「?」になります。
+メニューは上下キーで選び、Enter（またはクリック）で決定、Esc で戻ります。ゲーム中のメニューには「Resume」（再開）と「Power cycle」（電源を入れ直したように ROM を最初から動かし直す。実機のリセットボタンとは違い、RAM も消える）もあります。最近使った ROM と ROM のフォルダは、OS の設定フォルダ（macOS は `~/Library/Application Support/nes-go/config.json`、Windows は `%AppData%\nes-go\config.json`、Linux は `~/.config/nes-go/config.json`）に保存します。メニューの文字は英数字だけ表示でき、日本語などのファイル名は「?」になります。
 
 macOS では署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
 

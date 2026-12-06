@@ -55,12 +55,14 @@ func TestLauncherRunsNES(t *testing.T) {
 	}
 	waitFrame(10)
 
+	// メニューを開くと、描いている途中のフレームを渡したところで止まる（-race では1フレームに時間がかかるので長めに待つ）
+	opened := frames.Load()
 	l.Press(launcher.KeyBack)
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(time.Second)
 	paused := frames.Load()
-	time.Sleep(50 * time.Millisecond)
-	if got := frames.Load(); got != paused {
-		t.Errorf("wrong frames while menu is open\ngot : %v\nwant: %v", got, paused)
+	time.Sleep(300 * time.Millisecond)
+	if got := frames.Load(); got != paused || got > opened+1 {
+		t.Errorf("wrong frames while menu is open\ngot : %v (opened at %v, paused at %v)\nwant: at most %v and unchanged", got, opened, paused, opened+1)
 	}
 
 	l.Press(launcher.KeyBack)
