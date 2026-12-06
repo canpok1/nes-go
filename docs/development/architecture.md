@@ -7,6 +7,7 @@
 ```
 cmd/nes-go/           本体。引数の ROM を読み、ebiten のウィンドウで動かす
 cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
+cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で保存する
 pkg/domain/           NES 全体のループ（NES 構造体）、interface 定義、iNES ヘッダの解析、VRAM、
                       定数表（オペコード表・パレット）、実行ログ（Recorder）
 pkg/impl/             domain の interface の実装
@@ -20,6 +21,8 @@ pkg/impl/instruction/ CPU 命令。1命令1ファイル
 pkg/frontend/         描画・入力。ebiten を使う（cmd だけが使う）
   renderer.go         ebiten による描画（domain.Renderer の実装）
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
+pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad。ebiten を使わない
+                      （cmd/nes-headless とテストが使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
 pkg/mock_domain/      MockGen で生成した domain の interface のモック
 test/it/              結合テスト（nestest の実行ログ照合）
@@ -33,8 +36,9 @@ import 文から読み取れる依存は次のとおり。
 ```
 cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/component ──→ pkg/domain ──→ pkg/log
    │             └──────────────────────────────→ pkg/impl/component
-   └────→ pkg/frontend ──→ ebiten
-                └────────────────────────────────────────────────────→ pkg/domain, pkg/log
+   ├────→ pkg/frontend ──→ ebiten
+   │            └────────────────────────────────────────────────────→ pkg/domain, pkg/log
+   └────→ pkg/headless ──────────────────────────────────────────────→ pkg/domain, pkg/log
 ```
 
 - `pkg/domain` は標準ライブラリと `pkg/log` だけに依存している。ebiten にも `pkg/impl` にも依存しない
@@ -47,6 +51,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
 - `pkg/domain` から `pkg/impl` 配下や ebiten への import
 - `pkg/impl` 配下から ebiten や `pkg/frontend` への import
 - `pkg/frontend` から `pkg/impl` 配下への import
+- `pkg/headless` から `pkg/impl` 配下・`pkg/frontend`（ebiten）への import
 
 この依存ルールは golangci-lint の depguard で検査している（`.golangci.yml` の `depguard.rules`、`make lint`）。新しいパッケージを足すときは、ここと `.golangci.yml` の両方に置き場所と依存してよい先を書き足す。
 
@@ -62,6 +67,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2` のように **domain の interface 型を返す** |
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`）。コンストラクタは domain の interface 型を返す |
+| `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
