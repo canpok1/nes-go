@@ -1,12 +1,12 @@
 name: pr-checklist
 
 # PR 本文の「PR作成者向けチェックリスト」がすべてチェックされているかを確かめる（docs/development/review.md）。
-# - ドラフトの PR は確かめない（作業中はチェックが残っていてよい）
+# - ドラフトの PR は確かめない（作業中はチェックが残っていてよい）。ドラフトに戻したときも走らせ、失敗の表示を消す
 # - ドラフトでない PR にチェックが残っていたら失敗させる
 #   （GITHUB_TOKEN では PR をドラフトに戻せない（convertPullRequestToDraft が FORBIDDEN になる）ため、失敗させるだけにしている）
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}

@@ -1,6 +1,6 @@
 ---
 name: rule-reviewer
-description: 変更差分が docs/development/ の開発ルール（コーディング規約・構成・テストの書き方・ドキュメントの更新）に沿っているかをレビューするエージェント。self-review スキルから呼ばれる。指摘のみを行い、修正はしない。
+description: 変更差分が REVIEW.md の「ルールの観点」と docs/development/ の開発ルール（コーディング規約・構成・テストの書き方・ドキュメントの更新）に沿っているかをレビューするエージェント。self-review スキルから呼ばれる。指摘のみを行い、修正はしない。
 tools: Read, Glob, Grep, Bash
 model: sonnet
 ---
