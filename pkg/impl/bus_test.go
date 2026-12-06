@@ -486,13 +486,13 @@ func TestBusReadByCPUFromPad(t *testing.T) {
 			want:    []byte{1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 		},
 		{
-			name:    "when Right of pad1 is pressed, return 1 at 8th read",
+			name:    "when Right of pad1 is pressed, return 1 at 8th read and 0 after 8 reads (known bug)",
 			addr:    0x4016,
 			pressed: domain.ButtonTypeRight,
 			want:    []byte{0, 0, 0, 0, 0, 0, 0, 1, 0, 0},
 		},
 		{
-			name:    "when Start of pad2 is pressed, return 1 at 4th read",
+			name:    "when Start of pad2 is pressed, return 1 at 4th read and 0 after 8 reads (known bug)",
 			addr:    0x4017,
 			pressed: domain.ButtonTypeStart,
 			want:    []byte{0, 0, 0, 1, 0, 0, 0, 0, 0, 0},
@@ -664,6 +664,8 @@ func TestBusReadByRecorder(t *testing.T) {
 }
 
 func TestBusReadByPPU(t *testing.T) {
+	// 現状の振る舞い（実機と異なる）: ネームテーブル4面を独立に持つため、0x2400 以上のネームテーブル・属性テーブルは
+	// 実機（NROM の水平・垂直ミラーリング）とは別の場所から読む。該当するケースには (known bug) を付けている
 	tests := []struct {
 		name       string
 		setup      func(v *domain.VRAM)
@@ -702,13 +704,13 @@ func TestBusReadByPPU(t *testing.T) {
 			want:  0xA2,
 		},
 		{
-			name:  "when read 0x2801 (name table 2), return NameTable2[1]",
+			name:  "when read 0x2801 (name table 2), return NameTable2[1] (known bug)",
 			setup: func(v *domain.VRAM) { v.NameTable2[1] = 0xA3 },
 			addr:  0x2801,
 			want:  0xA3,
 		},
 		{
-			name:  "when read 0x2FFF (attribute table 3), return AttributeTable3[0x3F]",
+			name:  "when read 0x2FFF (attribute table 3), return AttributeTable3[0x3F] (known bug)",
 			setup: func(v *domain.VRAM) { v.AttributeTable3[0x3F] = 0xA4 },
 			addr:  0x2FFF,
 			want:  0xA4,
@@ -745,11 +747,19 @@ func TestBusReadByPPU(t *testing.T) {
 			want:  0x16,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: ミラーの計算が % 0x1F のため、0x3F3F は 0x3F1F ではなく 0x3F00 になる
+			// 現状の振る舞い（実機と異なる）: ミラーの計算が % 0x1F のため、0x3F3F 以上はすべて正しい位置からずれる。
+			// 0x3F3F は 0x3F1F ではなく 0x3F00 になる
 			name:  "when read 0x3F3F, return BackgroundPalette[0][0] (known bug)",
 			setup: func(v *domain.VRAM) { v.BackgroundPalette[0][0] = 0x0F },
 			addr:  0x3F3F,
 			want:  0x0F,
+		},
+		{
+			// 現状の振る舞い（実機と異なる）: 0x3FFF は 0x3F1F ではなく 0x3F06 になる
+			name:  "when read 0x3FFF, return BackgroundPalette[1][2] (known bug)",
+			setup: func(v *domain.VRAM) { v.BackgroundPalette[1][2] = 0x17 },
+			addr:  0x3FFF,
+			want:  0x17,
 		},
 		{
 			// 現状の振る舞い（実機と異なる）: アドレスを 14 ビットでマスクしないため、0x4000 以上は範囲外のエラーになる
@@ -789,6 +799,8 @@ func TestBusReadByPPU(t *testing.T) {
 }
 
 func TestBusWriteByPPU(t *testing.T) {
+	// 現状の振る舞い（実機と異なる）: ネームテーブル4面を独立に持つため、0x2400 以上のネームテーブル・属性テーブルは
+	// 実機（NROM の水平・垂直ミラーリング）とは別の場所に書き込まれる。該当するケースには (known bug) を付けている
 	tests := []struct {
 		name       string
 		addr       domain.Address
@@ -811,17 +823,17 @@ func TestBusWriteByPPU(t *testing.T) {
 			check: func(v *domain.VRAM) byte { return v.NameTable0[1] },
 		},
 		{
-			name:  "when write 0x27C2 (attribute table 1), store to AttributeTable1[2]",
+			name:  "when write 0x27C2 (attribute table 1), store to AttributeTable1[2] (known bug)",
 			addr:  0x27C2,
 			check: func(v *domain.VRAM) byte { return v.AttributeTable1[2] },
 		},
 		{
-			name:  "when write 0x2C03 (name table 3), store to NameTable3[3]",
+			name:  "when write 0x2C03 (name table 3), store to NameTable3[3] (known bug)",
 			addr:  0x2C03,
 			check: func(v *domain.VRAM) byte { return v.NameTable3[3] },
 		},
 		{
-			name:  "when write 0x3401 (mirror of 0x2401), store to NameTable1[1]",
+			name:  "when write 0x3401 (mirror of 0x2401), store to NameTable1[1] (known bug)",
 			addr:  0x3401,
 			check: func(v *domain.VRAM) byte { return v.NameTable1[1] },
 		},
