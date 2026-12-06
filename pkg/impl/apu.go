@@ -20,7 +20,7 @@ const cpuClockHz = 236250000.0 / 11 / 12
 // apuSamplesPerWrite ... AudioSink へまとめて渡すサンプル数（48 kHz で約 10 ms）
 const apuSamplesPerWrite = 512
 
-// APU ... 2A03 の音源。いまは矩形波 2 つ・フレームカウンタ・長さカウンタ・$4015 / $4017 を持つ
+// APU ... 2A03 の音源。いまは矩形波 2 つ・三角波・ノイズ・フレームカウンタ・長さカウンタ・$4015 / $4017 を持つ（DMC は無い）
 type APU struct {
 	bus domain.Bus
 
@@ -28,6 +28,8 @@ type APU struct {
 	lengthCounters [apuLengthChannels]*component.APULengthCounter
 	pulse1         *component.APUPulse
 	pulse2         *component.APUPulse
+	triangle       *component.APUTriangle
+	noise          *component.APUNoise
 
 	sink    domain.AudioSink
 	sampler *component.APUSampler // sink が無いときは nil（サンプルを作らない）
@@ -46,6 +48,8 @@ func NewAPU() domain.APU {
 	}
 	a.pulse1 = component.NewAPUPulse(true, a.lengthCounters[apuChannelPulse1])
 	a.pulse2 = component.NewAPUPulse(false, a.lengthCounters[apuChannelPulse2])
+	a.triangle = component.NewAPUTriangle(a.lengthCounters[apuChannelTriangle])
+	a.noise = component.NewAPUNoise(a.lengthCounters[apuChannelNoise])
 	return a
 }
 
@@ -86,13 +90,17 @@ func (a *APU) WriteRegister(addr domain.Address, data byte) {
 	case 0x4007:
 		a.pulse2.WriteTimerHigh(data)
 	case 0x4008:
-		a.lengthCounters[apuChannelTriangle].SetHalt((data & 0x80) == 0x80)
+		a.triangle.WriteLinearCounter(data)
+	case 0x400A:
+		a.triangle.WriteTimerLow(data)
 	case 0x400B:
-		a.lengthCounters[apuChannelTriangle].Load(data >> 3)
+		a.triangle.WriteTimerHigh(data)
 	case 0x400C:
-		a.lengthCounters[apuChannelNoise].SetHalt((data & 0x20) == 0x20)
+		a.noise.WriteControl(data)
+	case 0x400E:
+		a.noise.WritePeriod(data)
 	case 0x400F:
-		a.lengthCounters[apuChannelNoise].Load(data >> 3)
+		a.noise.WriteLength(data)
 	case 0x4015:
 		for i, l := range a.lengthCounters {
 			l.SetEnabled((data>>i)&0x01 == 0x01)
@@ -131,6 +139,8 @@ func (a *APU) Run(cpuCycles int) {
 		if clock.Quarter {
 			a.pulse1.ClockQuarterFrame()
 			a.pulse2.ClockQuarterFrame()
+			a.triangle.ClockQuarterFrame()
+			a.noise.ClockQuarterFrame()
 		}
 		if clock.Half {
 			for _, l := range a.lengthCounters {
@@ -139,13 +149,15 @@ func (a *APU) Run(cpuCycles int) {
 			a.pulse1.ClockHalfFrame()
 			a.pulse2.ClockHalfFrame()
 		}
-		// 矩形波のタイマーは APU サイクル（CPU 2 サイクル）ごとに進む
+		// 三角波とノイズのタイマーは CPU サイクルごと、矩形波のタイマーは APU サイクル（CPU 2 サイクル）ごとに進む
+		a.triangle.ClockTimer()
+		a.noise.ClockTimer()
 		if a.cycles%2 == 1 {
 			a.pulse1.ClockTimer()
 			a.pulse2.ClockTimer()
 		}
 		if a.sampler != nil {
-			a.sampler.Add(component.MixAPU(a.pulse1.Output(), a.pulse2.Output(), 0, 0, 0))
+			a.sampler.Add(component.MixAPU(a.pulse1.Output(), a.pulse2.Output(), a.triangle.Output(), a.noise.Output(), 0))
 		}
 		a.cycles++
 	}

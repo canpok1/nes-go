@@ -13,10 +13,10 @@ pkg/domain/           NES 全体のループ（NES 構造体）、interface 定�
 pkg/impl/             domain の interface の実装
   bus.go              CPU / PPU から見たメモリマップ
   cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
-  apu.go              APU（矩形波・フレームカウンタ・長さカウンタ・$4015 / $4017、音のサンプルの生成）
+  apu.go              APU（矩形波・三角波・ノイズ・フレームカウンタ・長さカウンタ・$4015 / $4017、音のサンプルの生成）
   ppu2.go             PPU（ドット単位）
 pkg/impl/component/   CPU / PPU / APU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、
-                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・ミキサー・48 kHz への間引き）
+                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・三角波・ノイズ・ミキサー・48 kHz への間引き）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
 pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが使う）
   renderer.go         ebiten による描画（domain.Renderer の実装）

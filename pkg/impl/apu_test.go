@@ -348,7 +348,7 @@ func (s *testAudioSink) Write(samples []float32) {
 	s.writes++
 }
 
-func TestAPUPulseSound(t *testing.T) {
+func TestAPUChannelSound(t *testing.T) {
 	tests := []struct {
 		name     string
 		writes   []apuWrite
@@ -378,6 +378,30 @@ func TestAPUPulseSound(t *testing.T) {
 			},
 			wantFreq: 881,
 			wantPeak: 0.05,
+		},
+		{
+			// 三角波は 32 ステップで、タイマーは CPU クロック。t = 126 なら 1,789,773 ÷ (32 × 127) ≒ 440 Hz
+			name: "when triangle plays timer 126, output about 440 Hz",
+			writes: []apuWrite{
+				{0x4015, 0x04},
+				{0x4008, 0xFF},
+				{0x400A, 126},
+				{0x400B, 0x08},
+			},
+			wantFreq: 440,
+			wantPeak: 0.05,
+		},
+		{
+			// 線形カウンタのリロード値が 0 なら、三角波は止まって鳴らない
+			name: "when triangle linear counter is 0, output silence",
+			writes: []apuWrite{
+				{0x4015, 0x04},
+				{0x4008, 0x80},
+				{0x400A, 126},
+				{0x400B, 0x08},
+			},
+			wantFreq: 0,
+			wantPeak: 0.001,
 		},
 		{
 			// $4015 で有効にしていないチャンネルは鳴らない
@@ -446,7 +470,91 @@ func TestAPUPulseSound(t *testing.T) {
 	}
 }
 
-func TestAPUPulseFrameClocks(t *testing.T) {
+func TestAPUNoiseSound(t *testing.T) {
+	tests := []struct {
+		name       string
+		writes     []apuWrite
+		wantSilent bool
+		// 0.25 秒で 0 を上向きにまたぐ回数の範囲（周期が短いほど多い）。wantSilent なら見ない
+		minCrossings, maxCrossings int
+	}{
+		{
+			// P = 4 は 64 CPU サイクルごと（約 28 kHz）にシフトレジスタが進むので、細かく揺れる
+			name: "when noise period is short, output sound with many crossings",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x3F},
+				{0x400E, 0x04},
+				{0x400F, 0x08},
+			},
+			minCrossings: 500,
+			maxCrossings: 6000,
+		},
+		{
+			// P = 15 は 4068 CPU サイクルごと（約 440 Hz）にしか進まないので、またぐ回数は少ない
+			name: "when noise period is long, output sound with few crossings",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x3F},
+				{0x400E, 0x0F},
+				{0x400F, 0x08},
+			},
+			minCrossings: 3,
+			maxCrossings: 150,
+		},
+		{
+			// $4015 で有効にしていないと長さカウンタがロードされず、鳴らない
+			name: "when noise is not enabled, output silence",
+			writes: []apuWrite{
+				{0x400C, 0x3F},
+				{0x400E, 0x04},
+				{0x400F, 0x08},
+			},
+			wantSilent: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := &testAudioSink{sampleRate: 48000}
+			a := NewAPU()
+			a.SetAudioSink(sink)
+			for _, w := range tt.writes {
+				a.WriteRegister(w.addr, w.data)
+			}
+			for c := 0.0; c < cpuClockHz/4; c += 4 {
+				a.Run(4)
+			}
+			a.FlushAudio()
+
+			var peak float32
+			crossings := 0
+			samples := sink.samples[2400:]
+			for i, v := range samples {
+				peak = max(peak, v, -v)
+				if i > 0 && samples[i-1] < 0 && v >= 0 {
+					crossings++
+				}
+			}
+			if tt.wantSilent {
+				if peak >= 0.001 {
+					t.Errorf("wrong peak\ngot : %v\nwant: less than 0.001", peak)
+				}
+				return
+			}
+			if peak < 0.02 {
+				t.Errorf("wrong peak\ngot : %v\nwant: at least 0.02", peak)
+			}
+			// 見たサンプルは 0.2 秒ぶん（最初の 0.05 秒を除く）なので、0.25 秒あたりに直す
+			crossings = crossings * 12000 / len(samples)
+			if crossings < tt.minCrossings || crossings > tt.maxCrossings {
+				t.Errorf("wrong crossings per 0.25 s\ngot : %v\nwant: %v to %v", crossings, tt.minCrossings, tt.maxCrossings)
+			}
+		})
+	}
+}
+
+func TestAPUFrameClocks(t *testing.T) {
 	tests := []struct {
 		name   string
 		writes []apuWrite
@@ -474,6 +582,39 @@ func TestAPUPulseFrameClocks(t *testing.T) {
 				{0x4000, 0x9F},
 				{0x4002, 253},
 				{0x4003, 0x03 << 3},
+			},
+			wantSilentEnd: true,
+		},
+		{
+			// 三角波の線形カウンタは四分フレームで減る。リロード値 3 なら 4 四分フレームで止まり、無音になる
+			name: "when triangle linear counter runs out by quarter frames, sound stops",
+			writes: []apuWrite{
+				{0x4015, 0x04},
+				{0x4008, 0x03},
+				{0x400A, 126},
+				{0x400B, 0x08},
+			},
+			wantSilentEnd: true,
+		},
+		{
+			// ノイズも音量固定なしなら、四分フレームごとにエンベロープが減衰する
+			name: "when noise envelope is not constant, volume decays by quarter frames",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x2F},
+				{0x400E, 0x04},
+				{0x400F, 0x08},
+			},
+			wantDecay: true,
+		},
+		{
+			// ノイズの長さカウンタも半フレームで減り、0 になると無音になる
+			name: "when noise length counter is not halted, sound stops after length counter reaches 0",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x1F},
+				{0x400E, 0x04},
+				{0x400F, 0x03 << 3},
 			},
 			wantSilentEnd: true,
 		},
