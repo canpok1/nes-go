@@ -1,0 +1,43 @@
+# マッパー0の市販ROM（PRG-ROM 32KB・CHR-ROM 8KB、横スクロールのアクションゲーム）で、
+# 最初のステージをクリアする入力スクリプト。書式は pkg/headless/script.go。
+# ROM はリポジトリに入れない。使い方は docs/ROMS.md の「最初のステージのクリア」を参照。
+#
+# 電源投入から 200 フレーム待って START、あとは右と B（ダッシュ）を押し続け、
+# 決まったタイミングで A（ジャンプ）を足す。ゴールの後は次のステージの開始画面まで待つ
+200 -
+5 START
+185 -
+93 RIGHT B
+32 RIGHT B A
+12 RIGHT B
+24 RIGHT B A
+96 RIGHT B
+32 RIGHT B A
+54 RIGHT B
+32 RIGHT B A
+80 RIGHT B
+32 RIGHT B A
+54 RIGHT B
+32 RIGHT B A
+71 RIGHT B
+32 RIGHT B A
+53 RIGHT B
+32 RIGHT B A
+73 RIGHT B
+32 RIGHT B A
+76 RIGHT B
+32 RIGHT B A
+22 RIGHT B
+32 RIGHT B A
+60 RIGHT B
+32 RIGHT B A
+14 RIGHT B
+32 RIGHT B A
+87 RIGHT B
+32 RIGHT B A
+31 RIGHT B
+32 RIGHT B A
+7 RIGHT B
+32 RIGHT B A
+500 RIGHT B
+400 -

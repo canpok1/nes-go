@@ -24,8 +24,9 @@ pkg/headless/         画面を出さない Renderer と、入力スクリプト
                       （cmd/nes-headless とテストが使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
 pkg/mock_domain/      MockGen で生成した domain の interface のモック
-test/it/              結合テスト（nestest の実行ログ照合）
+test/it/              結合テスト（nestest の実行ログ照合、市販 ROM での最初のステージのクリア確認）
 test/roms/            テスト用 ROM（hello-world、nestest）
+test/scripts/         入力スクリプト（ボタンを押すタイミングだけを書いたもの）
 ```
 
 ## 依存方向
