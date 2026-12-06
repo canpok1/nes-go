@@ -11,7 +11,11 @@
     * このリポジトリ用に書いた自作 ROM なので、配布条件の問題は無い
     * ソースは `test/roms/input-test/input.s`。ビルドには cc65 が要る（手順は同じディレクトリの README）
 
-その他のROMは、asmファイルからコンパイルすること
+* accuracycoin
+    * NES の精度テストを 147 項目まとめた ROM。START を押すと全項目を実行し、結果を RAM（`$0400`〜`$04FF`）と画面に出す
+    * 入手先: [100thCoin/AccuracyCoin](https://github.com/100thCoin/AccuracyCoin)（MIT ライセンス。コミットとハッシュは `test/roms/accuracycoin/README.md`）
+
+その他のROMは、asmファイルからコンパイルすること。他の人が作った ROM は、配布条件（ライセンス）が明記されたものだけを同梱する（[testing.md](./development/testing.md#テスト用-rom)）
 
 ## 市販ゲームの ROM での動作確認
 

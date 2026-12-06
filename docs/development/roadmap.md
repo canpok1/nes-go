@@ -12,7 +12,7 @@ ROM は手元で用意する。市販ゲームの ROM はリポジトリに入�
 
 1. ~~GoReleaser で macOS 向けバイナリを GitHub Release に登録する~~（PR #1 で完了）
 2. ~~現行のテストを CI で回す~~（PR #2 で完了）
-3. テストを充実させる。テストはリポジトリ内のものだけで完結させる（[testing.md](./testing.md#テスト用-rom)）。入力を確かめる自作のテスト ROM（ca65 でビルド）は追加済み。次に、配布条件を確認したテスト ROM（blargg 系など）を足す
+3. テストを充実させる。テストはリポジトリ内のものだけで完結させる（[testing.md](./testing.md#テスト用-rom)）。入力を確かめる自作のテスト ROM（ca65 でビルド）と、精度テスト ROM の AccuracyCoin（MIT）は追加済み。AccuracyCoin の不合格の項目（`test/roms/accuracycoin/expected.tsv`）が、実機と異なる点の一覧になる
 4. ~~ライブラリを更新する（Go のバージョン、`golang.org/x/xerrors` → 標準の `errors`、`github.com/golang/mock` → `go.uber.org/mock` など）~~（PR #11 で完了）
 5. ~~ebiten v2 へ移行する~~（PR #12 で完了）
 6. ~~マッパー0の市販 ROM が最初のステージをクリアできるところまで動かす（PPU・Bus・CPU の既知の課題を直す）~~（PR #14 で完了）
@@ -34,6 +34,7 @@ ROM は手元で用意する。市販ゲームの ROM はリポジトリに入�
 
 ### 実機と異なる・簡略化している点
 
+- AccuracyCoin の 147 項目のうち、合格は 58 項目（2026-12-06 時点）。不合格の項目とエラーコードは `test/roms/accuracycoin/expected.tsv` にある。下の一覧はコードを読んで分かっているもの
 - 不安定な非公式命令は1つの振る舞いに決めている。XAA（ANE）の (A OR 定数) の定数は $FF、LAX #i（LXA）は LDA #i と TAX と同じ。AHX・SHX・SHY・TAS が DMC の DMA で割り込まれたときに AND が抜ける挙動は再現しない
 - STP（JAM）は同じ命令を実行し続けることで止まった状態にする。実機と違い、NMI と IRQ は受け付ける
 - CPU と PPU は **CPU 1命令** 単位で同期する（命令のサイクル数 × 3 ドットずつ PPU を進める）。描画中のレジスタの読み書き（スプライト0ヒットの待ち、分割スクロール）は数ドットずれる

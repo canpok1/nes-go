@@ -51,6 +51,6 @@ jobs:
           make check-roms
 
       # まずエミュレータ本体を cgo なしでテストし（ebiten に依存していないことの確認）、次に全体をテストする。
-      # test/it は nestest の実行ログと全行照合する
+      # test/it は nestest の実行ログとの全行照合や、テスト ROM（入力テスト・AccuracyCoin）の結果の照合をする
       - name: Test
         run: make test
