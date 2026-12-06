@@ -61,7 +61,7 @@ if err != nil {
 
 ## CPU 命令の追加・変更
 
-命令は `pkg/impl/instruction/` に **1ニーモニック1ファイル**（ファイル名はニーモニックの小文字、例: `adc.go`）で置く（コミット「リファクタ：命令ごとにファイルを分割」）。非公式命令（LAX・SAX・DCP・ISC・SLO・RLA・SRE・RRA）も同じ形で置いている。
+命令は `pkg/impl/instruction/` に **1ニーモニック1ファイル**（ファイル名はニーモニックの小文字、例: `adc.go`）で置く（コミット「リファクタ：命令ごとにファイルを分割」）。非公式命令（LAX・SAX・DCP・ISC・SLO・RLA・SRE・RRA・ANC・ALR・ARR・XAA・AXS・LAS・AHX・SHX・SHY・TAS・STP）も同じ形で置いている。AHX・SHX・SHY・TAS の書き込みは `instruction.go` の `storeANDedWithHigh` を共有する。非公式命令の単体テストは `pkg/impl/instruction/unofficial_test.go`（Bus は gomock）。
 
 追加するときは次の4か所をそろえる。
 

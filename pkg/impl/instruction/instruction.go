@@ -170,6 +170,28 @@ func (f *Factory) Make(ocp *domain.OpcodeProp) Instruction {
 		ins = &RRA{}
 	case domain.NOP:
 		ins = &NOP{}
+	case domain.ANC:
+		ins = &ANC{}
+	case domain.ALR:
+		ins = &ALR{}
+	case domain.ARR:
+		ins = &ARR{}
+	case domain.XAA:
+		ins = &XAA{}
+	case domain.AXS:
+		ins = &AXS{}
+	case domain.LAS:
+		ins = &LAS{}
+	case domain.AHX:
+		ins = &AHX{}
+	case domain.SHX:
+		ins = &SHX{}
+	case domain.SHY:
+		ins = &SHY{}
+	case domain.TAS:
+		ins = &TAS{}
+	case domain.STP:
+		ins = &STP{}
 	default:
 		ins = &BaseInstruction{}
 	}
@@ -416,4 +438,31 @@ func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCross
 // Execute ...
 func (c *BaseInstruction) Execute(op []byte) (cycle int, err error) {
 	return 0, fmt.Errorf("failed to exec, mnemonic is not supported; mnemonic: %#v", c.ocp.AddressingMode)
+}
+
+// unstableMagic は XAA（ANE）の (A OR 定数) の定数。実機では CPU の個体や温度で変わる（$00・$EE・$FF など）ので $FF とする
+// https://www.nesdev.org/wiki/Programming_with_unofficial_opcodes
+const unstableMagic byte = 0xFF
+
+// storeANDedWithHigh は AHX（SHA）・SHX・SHY・TAS の書き込み。
+// value AND (オペランドのアドレスの上位バイト + 1) を書く。index を足してページをまたいだときは、
+// 書き込み先の上位バイトも書く値に置き換わる（上位バイト + 1 が value と AND される）
+// https://www.nesdev.org/wiki/Programming_with_unofficial_opcodes
+func (b *BaseInstruction) storeANDedWithHigh(op []byte, value byte, index byte) error {
+	addr, pageCrossed, err := b.makeAddress(op)
+	if err != nil {
+		return fmt.Errorf(": %w", err)
+	}
+
+	base := uint16(addr) - uint16(index)
+	data := value & (byte(base>>8) + 1)
+	if pageCrossed {
+		addr = domain.Address(uint16(data)<<8 | uint16(addr)&0x00FF)
+	}
+	b.recorder.Data = &data
+
+	if err := b.bus.WriteByCPU(addr, data); err != nil {
+		return fmt.Errorf(": %w", err)
+	}
+	return nil
 }

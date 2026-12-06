@@ -1,0 +1,150 @@
+# AccuracyCoin の項目ごとの結果（test/it/accuracycoin_test.go が比べる）
+# 列: 結果を置く RAM のアドレス、ページ、項目名、結果（PASS / FAIL(エラーコード) / SKIPPED / NOT_RUN）
+# エミュレータを直して結果が変わったら go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin で書き直す
+$0405	CPUBehavior	ROM is not writable	PASS
+$0403	CPUBehavior	RAM Mirroring	PASS
+$044D	CPUBehavior	PC Wraparound	PASS
+$0474	CPUBehavior	The Decimal Flag	PASS
+$0475	CPUBehavior	The B Flag	PASS
+$0406	CPUBehavior	Dummy read cycles	FAIL(1)
+$0407	CPUBehavior	Dummy write cycles	FAIL(2)
+$0408	CPUBehavior	Open Bus	FAIL(1)
+$047D	CPUBehavior	All NOP instructions	FAIL(2)
+$046E	CPUInstructions	Absolute Indexed	PASS
+$046F	CPUInstructions	Zero Page Indexed	PASS
+$0470	CPUInstructions	Indirect	PASS
+$0471	CPUInstructions	Indirect, X	PASS
+$0472	CPUInstructions	Indirect, Y	PASS
+$0473	CPUInstructions	Relative	PASS
+$0409	UnofficialOps_SLO	$03 SLO (Indirect)	PASS
+$040A	UnofficialOps_SLO	$07 SLO ZeroPage	PASS
+$040B	UnofficialOps_SLO	$0F SLO Absolute	PASS
+$040C	UnofficialOps_SLO	$13 SLO (Indirect)	PASS
+$040D	UnofficialOps_SLO	$17 SLO ZeroPage	PASS
+$040E	UnofficialOps_SLO	$1B SLO Absolute	PASS
+$040F	UnofficialOps_SLO	$1F SLO Absolute	PASS
+$0419	UnofficialOps_RLA	$23 RLA (Indirect)	PASS
+$041A	UnofficialOps_RLA	$27 RLA ZeroPage	PASS
+$041B	UnofficialOps_RLA	$2F RLA Absolute	PASS
+$041C	UnofficialOps_RLA	$33 RLA (Indirect)	PASS
+$041D	UnofficialOps_RLA	$37 RLA ZeroPage	PASS
+$041E	UnofficialOps_RLA	$3B RLA Absolute	PASS
+$041F	UnofficialOps_RLA	$3F RLA Absolute	PASS
+$0420	UnofficialOps_SRE	$43 SRE (Indirect)	PASS
+$047F	UnofficialOps_SRE	$47 SRE ZeroPage	PASS
+$0422	UnofficialOps_SRE	$4F SRE Absolute	PASS
+$0423	UnofficialOps_SRE	$53 SRE (Indirect)	PASS
+$0424	UnofficialOps_SRE	$57 SRE ZeroPage	PASS
+$0425	UnofficialOps_SRE	$5B SRE Absolute	PASS
+$0426	UnofficialOps_SRE	$5F SRE Absolute	PASS
+$0427	UnofficialOps_RRA	$63 RRA (Indirect)	FAIL(5)
+$0428	UnofficialOps_RRA	$67 RRA ZeroPage	FAIL(5)
+$0429	UnofficialOps_RRA	$6F RRA Absolute	FAIL(5)
+$042A	UnofficialOps_RRA	$73 RRA (Indirect)	FAIL(5)
+$042B	UnofficialOps_RRA	$77 RRA ZeroPage	FAIL(5)
+$042C	UnofficialOps_RRA	$7B RRA Absolute	FAIL(5)
+$042D	UnofficialOps_RRA	$7F RRA Absolute	FAIL(5)
+$042E	UnofficialOps__AX	$83 SAX (Indirect)	PASS
+$042F	UnofficialOps__AX	$87 SAX ZeroPage	PASS
+$0430	UnofficialOps__AX	$8F SAX Absolute	PASS
+$0431	UnofficialOps__AX	$97 SAX ZeroPage	PASS
+$0432	UnofficialOps__AX	$A3 LAX (Indirect)	PASS
+$0433	UnofficialOps__AX	$A7 LAX ZeroPage	PASS
+$0434	UnofficialOps__AX	$AF LAX Absolute	PASS
+$0435	UnofficialOps__AX	$B3 LAX (Indirect)	PASS
+$0436	UnofficialOps__AX	$B7 LAX ZeroPage	PASS
+$0437	UnofficialOps__AX	$BF LAX Absolute	PASS
+$0438	UnofficialOps_DCP	$C3 DCP (Indirect)	FAIL(5)
+$0439	UnofficialOps_DCP	$C7 DCP ZeroPage	FAIL(5)
+$043A	UnofficialOps_DCP	$CF DCP Absolute	FAIL(5)
+$043B	UnofficialOps_DCP	$D3 DCP (Indirect)	FAIL(5)
+$043C	UnofficialOps_DCP	$D7 DCP ZeroPage	FAIL(5)
+$043D	UnofficialOps_DCP	$DB DCP Absolute	FAIL(5)
+$043E	UnofficialOps_DCP	$DF DCP Absolute	FAIL(5)
+$043F	UnofficialOps_ISC	$E3 ISC (Indirect)	FAIL(5)
+$0440	UnofficialOps_ISC	$E7 ISC ZeroPage	FAIL(5)
+$0441	UnofficialOps_ISC	$EF ISC Absolute	FAIL(5)
+$0442	UnofficialOps_ISC	$F3 ISC (Indirect)	FAIL(5)
+$0443	UnofficialOps_ISC	$F7 ISC ZeroPage	FAIL(5)
+$0444	UnofficialOps_ISC	$FB ISC Absolute	FAIL(5)
+$0445	UnofficialOps_ISC	$FF ISC Absolute	FAIL(5)
+$0446	UnofficialOps_SH_	$93 SHA (Indirect)	FAIL(7)
+$0447	UnofficialOps_SH_	$9F SHA Absolute	FAIL(7)
+$0448	UnofficialOps_SH_	$9B SHS Absolute	FAIL(7)
+$0449	UnofficialOps_SH_	$9C SHY Absolute	FAIL(7)
+$044A	UnofficialOps_SH_	$9E SHX Absolute	FAIL(7)
+$044B	UnofficialOps_SH_	$BB LAE Absolute	PASS
+$0410	UnofficialOps_Immediates	$0B ANC #Immediate	PASS
+$0411	UnofficialOps_Immediates	$2B ANC #Immediate	PASS
+$0412	UnofficialOps_Immediates	$4B ASR #Immediate	PASS
+$0413	UnofficialOps_Immediates	$6B ARR #Immediate	PASS
+$0414	UnofficialOps_Immediates	$8B ANE #Immediate	PASS
+$0415	UnofficialOps_Immediates	$AB LXA #Immediate	PASS
+$0416	UnofficialOps_Immediates	$CB AXS #Immediate	PASS
+$0417	UnofficialOps_Immediates	$EB SBC #Immediate	PASS
+$0461	CPUInterrupts	Interrupt flag latency	FAIL(1)
+$0462	CPUInterrupts	NMI Overlap BRK	FAIL(2)
+$0463	CPUInterrupts	NMI Overlap IRQ	FAIL(1)
+$046C	DMATests	DMA + Open Bus	FAIL(1)
+$0488	DMATests	DMA + $2002 Read	FAIL(2)
+$044C	DMATests	DMA + $2007 Read	FAIL(2)
+$044F	DMATests	DMA + $2007 Write	FAIL(1)
+$045D	DMATests	DMA + $4015 Read	FAIL(2)
+$045E	DMATests	DMA + $4016 Read	FAIL(1)
+$046B	DMATests	DMC DMA Bus Conflicts	FAIL(2)
+$0477	DMATests	DMC DMA + OAM DMA	FAIL(1)
+$0479	DMATests	Explicit DMA Abort	FAIL(1)
+$0478	DMATests	Implicit DMA Abort	FAIL(1)
+$0465	APUTiming	Length Counter	PASS
+$0466	APUTiming	Length Table	PASS
+$0467	APUTiming	Frame Counter IRQ	FAIL(6)
+$0468	APUTiming	Frame Counter 4-step	FAIL(4)
+$0469	APUTiming	Frame Counter 5-step	FAIL(4)
+$046A	APUTiming	Delta Modulation Channel	FAIL(1)
+$045C	APUTiming	APU Register Activation	FAIL(1)
+$045F	APUTiming	Controller Strobing	FAIL(3)
+$047A	APUTiming	Controller Clocking	FAIL(6)
+$0460	CPUBehavior2	Instruction Timing	FAIL(1)
+$046D	CPUBehavior2	Implied Dummy Reads	FAIL(2)
+$048B	CPUBehavior2	Branch Dummy Reads	FAIL(4)
+$047C	CPUBehavior2	JSR Edge Cases	FAIL(2)
+$0490	CPUBehavior2	Internal Data Bus	FAIL(1)
+$0496	CPUBehavior2	DMA Landing on Write	FAIL(2)
+$0497	CPUBehavior2	DMC Reload Timing	FAIL(1)
+$0498	CPUBehavior2	DMC Playback Rate	FAIL(1)
+$0485	PPUBehavior	CHR ROM is not writable	PASS
+$0404	PPUBehavior	PPU Register Mirroring	PASS
+$044E	PPUBehavior	PPU Register Open Bus	FAIL(5)
+$0476	PPUBehavior	PPU Read Buffer	PASS
+$047E	PPUBehavior	Palette RAM Quirks	FAIL(6)
+$0450	PPUTiming	VBlank beginning	FAIL(1)
+$0451	PPUTiming	VBlank end	PASS
+$0452	PPUTiming	NMI Control	FAIL(8)
+$0453	PPUTiming	NMI Timing	FAIL(1)
+$0454	PPUTiming	NMI Suppression	FAIL(1)
+$0455	PPUTiming	NMI at VBlank end	FAIL(1)
+$0456	PPUTiming	NMI disabled at VBlank	FAIL(1)
+$0459	SpriteZeroHits	Sprite overflow behavior	FAIL(1)
+$0457	SpriteZeroHits	Sprite 0 Hit behavior	FAIL(1)
+$048D	SpriteZeroHits	$2002 flag timing	FAIL(1)
+$0489	SpriteZeroHits	Suddenly Resize Sprite	FAIL(1)
+$0494	SpriteZeroHits	Misaligned OAM DMA	FAIL(1)
+$0458	SpriteZeroHits	Arbitrary Sprite zero	FAIL(1)
+$045A	SpriteZeroHits	Misaligned OAM behavior	FAIL(1)
+$047B	SpriteZeroHits	OAM Corruption	FAIL(1)
+$0482	PPUMisc	t Register Quirks	PASS
+$045B	PPUMisc	Address $2004 behavior	FAIL(4)
+$0480	PPUMisc	INC $4014	FAIL(1)
+$0486	PPUMisc	Rendering Flag Behavior	FAIL(2)
+$048A	PPUMisc	$2007 read w/ rendering	FAIL(1)
+$048C	PPUMisc	$2004 Stress Test	FAIL(2)
+$048E	PPUMisc	$2007 Stress Test	FAIL(2)
+$0481	AdvancedBGEval	Attributes As Tiles	FAIL(1)
+$0483	AdvancedBGEval	Stale BG Shift Registers	FAIL(1)
+$0487	AdvancedBGEval	BG Serial In	FAIL(2)
+$0491	AdvancedBGEval	ALE + Read	FAIL(1)
+$0492	AdvancedBGEval	Hybrid Addresses	FAIL(1)
+$0484	AdvancedSpriteEval	Sprites On Scanline 0	FAIL(2)
+$048F	AdvancedSpriteEval	Stale Sprite Shift Regs	FAIL(3)
+$0493	AdvancedSpriteEval	Frozen OAM2 Increment	FAIL(2)
+$0495	AdvancedSpriteEval	Misaligned OAM2 Address	FAIL(3)

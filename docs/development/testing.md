@@ -7,7 +7,7 @@
 | 種類 | 置き場所 | 例 |
 |---|---|---|
 | 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `pkg/domain/rom_test.go`、`pkg/impl/component/cpuregisters_test.go` |
-| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/stage_clear_test.go`（市販 ROM で最初のステージをクリアできるか。ROM を渡したときだけ動く） |
+| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/input_test.go`（入力スクリプトで押したボタンが自作の入力テスト ROM から読めるか）、`test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin の項目ごとの結果）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く） |
 
 テストのパッケージ名は2通りある。
 
@@ -114,10 +114,14 @@ CPU の正しさは、nestest.nes を実行した結果を、実機相当のエ�
 
 ## テスト用 ROM
 
-- `test/roms/hello-world/`（`Hello World!` を表示）と `test/roms/cpu-test/`（nestest）がある。入手先は [docs/ROMS.md](../ROMS.md)
-- `.gitignore` に `test/roms/` が入っているが、上の2つは追跡されている。新しいテスト用 ROM を足すときは `git add -f` が要る
+- `test/roms/hello-world/`（`Hello World!` を表示）、`test/roms/cpu-test/`（nestest）、`test/roms/input-test/`（自作の入力テスト ROM）、`test/roms/accuracycoin/`（AccuracyCoin、MIT）がある。入手先は [docs/ROMS.md](../ROMS.md)
+- `.gitignore` に `test/roms/` が入っているが、上の4つは追跡されている。新しいテスト用 ROM を足すときは `git add -f` が要る
+- 自作のテスト ROM は ca65 のソースとビルド済みの `.nes` を両方コミットする（clone しただけでテストが動くように）。ソースを変えたら `make roms` で作り直し、CI の `make check-roms` が一致を確かめる
+- 他の人が作ったテスト ROM は、配布条件（ライセンス）が明記されているものだけを入れ、ライセンスの文書と入手先（コミット・ハッシュ）を同じディレクトリに置く
+- AccuracyCoin のテストは、不合格の項目も含めて今の結果を `test/roms/accuracycoin/expected.tsv` に固定している。エミュレータを直して結果が変わったら `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で書き直し、差分（合格が増えた・落ちた項目）を PR に書く。実行に十数秒かかる
+- 実 ROM を動かす結合テストは `pkg/headless` の Renderer と ScriptPad を使い、入力スクリプトでボタンを押す（例: `test/it/input_test.go`）。f フレーム目を描いた直後にパッドがスクリプトの f-1 フレーム目（0 始まり）へ進むので、NMI で読んだボタンが RAM に見えるのは f+1 フレーム目
 - 配布条件が明確な自作・テスト用 ROM だけを入れる。市販ゲームの ROM は入れない
-- 市販 ROM を使うテスト（`test/it/stage_clear_test.go`）は、ROM のパスを環境変数で受け取り、未設定なら `t.Skip` する。CI には ROM が無いので飛ばされる。手元での動かし方は [docs/ROMS.md](../ROMS.md#最初のステージのクリア)
+- **テストに必要なものはすべてリポジトリに置く。** clone しただけで `make test` が通り、何も skip されないようにする。リポジトリに無いファイル（市販ゲームの ROM など）や環境変数を前提にしたテストは書かない。手元の ROM での確認は `cmd/nes-headless` で行う（[docs/ROMS.md](../ROMS.md#市販ゲームの-rom-での動作確認)）
 
 ## Linux での実行
 

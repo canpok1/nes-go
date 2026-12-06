@@ -61,6 +61,10 @@ gofmt -w .
 # 開発ルールのチェック（gofmt・vet・golangci-lint・モック差分・go mod tidy 差分）
 make check
 
+# 自作のテスト ROM（test/roms/input-test）のソースを変えたら作り直し、一致を確かめる（cc65 が要る。make check には含まない）
+make roms
+make check-roms
+
 # ビルド
 go build -o {出力ファイル名} {ビルド対象のmain.go}
 ```

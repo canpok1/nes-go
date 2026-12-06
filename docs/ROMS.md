@@ -6,23 +6,23 @@
     * `Hello World!`を表示する
     * 入手先: [NES研究室](http://hp.vector.co.jp/authors/VA042397/nes/sample.html)
 
-その他のROMは、asmファイルからコンパイルすること
+* input-test
+    * コントローラ1の 8 ボタンを NMI ごとに読み、RAM（`$0010`〜`$0012`）と画面に出す自作 ROM
+    * このリポジトリ用に書いた自作 ROM なので、配布条件の問題は無い
+    * ソースは `test/roms/input-test/input.s`。ビルドには cc65 が要る（手順は同じディレクトリの README）
 
-## 最初のステージのクリア
+* accuracycoin
+    * NES の精度テストを 147 項目まとめた ROM。START を押すと全項目を実行し、結果を RAM（`$0400`〜`$04FF`）と画面に出す
+    * 入手先: [100thCoin/AccuracyCoin](https://github.com/100thCoin/AccuracyCoin)（MIT ライセンス。コミットとハッシュは `test/roms/accuracycoin/README.md`）
 
-市販ゲームの ROM はリポジトリに入れません。手元に用意したマッパー0の ROM（PRG-ROM 32KB・CHR-ROM 8KB）で、最初のステージをクリアできるかを次の方法で確かめます。
+その他のROMは、asmファイルからコンパイルすること。他の人が作った ROM は、配布条件（ライセンス）が明記されたものだけを同梱する（[testing.md](./development/testing.md#テスト用-rom)）
 
-* 入力スクリプト: `test/scripts/mapper0-stage1-clear.txt`（ボタンを押すタイミングだけを書いたもので、ROM の中身は含みません）
-* テスト: ROM のパスを環境変数 `NES_GO_STAGE_CLEAR_ROM` に入れて実行します。未設定なら飛ばします
+## 市販ゲームの ROM での動作確認
+
+市販ゲームの ROM はリポジトリに入れません。それを前提にした入力スクリプトやテストも、clone しただけでは動かせないのでリポジトリに置きません。手元の ROM で確かめるときは、入力スクリプトを手元に用意して `cmd/nes-headless` で動かします（使い方は [contributing.md](./development/contributing.md#実-rom-での動作確認ヘッドレス)）。
 
 ```bash
-NES_GO_STAGE_CLEAR_ROM=<ROMファイルのパス> go test ./test/it/ -run TestStageClear -v
-```
-
-* 画面で確かめるときは `cmd/nes-headless` で PNG を保存します（ゴールは 1830 フレーム前後、次のステージの開始画面は 2600 フレーム前後）
-
-```bash
-go run ./cmd/nes-headless -input test/scripts/mapper0-stage1-clear.txt -shots 1830,2600 -out /tmp/shots <ROMファイルのパス>
+go run ./cmd/nes-headless -input <手元の入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
 ```
 
 ## asmファイルからの作成方法

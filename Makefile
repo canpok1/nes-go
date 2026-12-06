@@ -7,7 +7,7 @@ MOCKGEN       := go run go.uber.org/mock/mockgen@v0.6.0
 # ebiten を使ってよい pkg/frontend と cmd 以外のすべて（新しいパッケージは自動で含まれる）
 CORE_PKGS = $(shell go list ./... | grep -v -e '^nes-go/cmd/' -e '^nes-go/pkg/frontend')
 
-.PHONY: all check fmt check-fmt vet lint mock check-mock check-tidy test test-core
+.PHONY: all check fmt check-fmt vet lint mock check-mock check-tidy test test-core roms check-roms
 
 all: check test
 
@@ -54,3 +54,15 @@ test: test-core
 # エミュレータ本体だけ。GL / X11 の開発ライブラリが無くても動く
 test-core:
 	CGO_ENABLED=0 go test $(CORE_PKGS)
+
+# 自作のテスト ROM をソースからビルドする（cc65 の ca65 / ld65 が要る。brew install cc65 / apt install cc65）
+INPUT_ROM_DIR = test/roms/input-test
+roms:
+	ca65 -o $(INPUT_ROM_DIR)/input.o $(INPUT_ROM_DIR)/input.s
+	ld65 -C $(INPUT_ROM_DIR)/nrom.cfg -o $(INPUT_ROM_DIR)/input.nes $(INPUT_ROM_DIR)/input.o
+	rm -f $(INPUT_ROM_DIR)/input.o
+
+# テスト ROM を作り直して差分が出たら失敗する（ソースを変えたのに .nes をコミットしていない）
+check-roms: roms
+	@git diff --exit-code -- $(INPUT_ROM_DIR)/input.nes || \
+	(echo "$(INPUT_ROM_DIR)/input.nes がソースと一致していません。make roms の結果をコミットしてください"; exit 1)
