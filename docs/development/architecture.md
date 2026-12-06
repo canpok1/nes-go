@@ -13,8 +13,7 @@ pkg/domain/           NES 全体のループ（NES 構造体）、interface 定�
 pkg/impl/             domain の interface の実装
   bus.go              CPU / PPU から見たメモリマップ
   cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
-  ppu2.go             現行の PPU（ドット単位）
-  ppu.go              旧 PPU。どこからも使われていない（NewPPU の呼び出し元が無い）
+  ppu2.go             PPU（ドット単位）
 pkg/impl/component/   CPU / PPU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、シフトレジスタ、OAM、
                       BG / スプライトの制御）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
@@ -75,7 +74,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`Renderer`・`Pad` を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
 3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。`Renderer.Render` は受け取ったフレームを保持するだけで、ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）
-4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）
+4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）。OAMDMA で CPU が止まるサイクル（513）は、Bus が数えて `Bus.TakeStallCycles` で CPU の命令のサイクル数に足す
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
 

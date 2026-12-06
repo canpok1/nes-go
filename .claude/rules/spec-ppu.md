@@ -5,7 +5,6 @@ paths:
   - "pkg/impl/component/ppu*.go"
   - "pkg/impl/component/backgroundcontroller*.go"
   - "pkg/impl/component/spritecontroller*.go"
-  - "pkg/impl/component/shiftregister*.go"
   - "pkg/domain/vram*.go"
   - "pkg/domain/palette*.go"
   - "pkg/domain/sprite*.go"

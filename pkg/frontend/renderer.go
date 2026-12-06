@@ -24,6 +24,8 @@ type Renderer struct {
 	lastRenderedTime time.Time
 	fps              float64
 
+	nextFrameTime time.Time // 次のフレームを渡してよい時刻（エミュレータを実機の速さに合わせる）
+
 	enableDebugPrint bool
 }
 
@@ -76,8 +78,25 @@ func (m *Renderer) Run() error {
 	return nil
 }
 
-// Render ...
+// frameDuration ... NTSC の1フレームの長さ（約 60.0988 フレーム/秒）
+const frameDuration = time.Second * 89342 / 5369318
+
+// waitForNextFrame ... エミュレータの goroutine を止めて、1フレームが実機と同じ長さになるようにする
+func (m *Renderer) waitForNextFrame() {
+	now := time.Now()
+	if m.nextFrameTime.After(now) {
+		time.Sleep(m.nextFrameTime.Sub(now))
+	} else if now.Sub(m.nextFrameTime) > frameDuration {
+		// 大きく遅れたときは追いつこうとせず、今から数え直す
+		m.nextFrameTime = now
+	}
+	m.nextFrameTime = m.nextFrameTime.Add(frameDuration)
+}
+
+// Render ... フレームを受け取り、実機の速さを超えないよう次のフレームの時刻まで待つ
 func (m *Renderer) Render(s *domain.Screen) error {
+	m.waitForNextFrame()
+
 	p := toPixels(s)
 
 	m.mu.Lock()

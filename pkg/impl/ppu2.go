@@ -8,6 +8,15 @@ import (
 	"nes-go/pkg/log"
 )
 
+const (
+	// ppuDotsPerLine ... 1スキャンラインのドット数
+	ppuDotsPerLine = 341
+	// ppuPreRenderLine ... プリレンダーライン
+	ppuPreRenderLine = 261
+	// ppuVBlankLine ... VBlank が始まるライン
+	ppuVBlankLine = 241
+)
+
 // PPU2 ...
 type PPU2 struct {
 	registers         *component.PPURegisters
@@ -21,8 +30,10 @@ type PPU2 struct {
 
 	dot      uint16
 	scanline uint16
+	oddFrame bool
 
-	enableOAMDMA bool
+	readBuffer byte // PPUDATA の読み出しバッファ
+	ioLatch    byte // PPU の I/O ラッチ（書き込み専用のレジスタを読んだときに返る値）
 
 	rendered bool
 
@@ -44,7 +55,6 @@ func NewPPU2() domain.PPU {
 		images:            images,
 		dot:               0,
 		scanline:          0,
-		enableOAMDMA:      false,
 		rendered:          false,
 		recorder:          &domain.Recorder{},
 	}
@@ -61,7 +71,6 @@ func (p *PPU2) String() string {
 // SetBus ...
 func (p *PPU2) SetBus(b domain.Bus) {
 	p.bus = b
-	p.bgController.SetBus(b)
 	p.spController.SetBus(b)
 }
 
@@ -70,534 +79,296 @@ func (p *PPU2) SetRecorder(r *domain.Recorder) {
 	p.recorder = r
 }
 
-// incrementPPUADDR
-func (p *PPU2) incrementPPUADDR() {
-	if p.registers.PPUCtrl.VRAMAddressIncrementMode == 0 {
-		p.registers.PPUAddr.Increment(1)
-	} else {
-		p.registers.PPUAddr.Increment(32)
-	}
-}
-
 // ReadRegisters ...
 func (p *PPU2) ReadRegisters(addr domain.Address) (byte, error) {
-	var data byte
-	var err error
-	var target string
-	log.Trace("begin[%#v] ...", addr)
-	defer func() {
-		if err != nil {
-			log.Warn("end[%#v][%#v] => %#v", addr, target, err)
-		} else {
-			log.Trace("end[%#v][%#v] => %#v", addr, target, data)
-		}
-	}()
-
-	if addr < 0x2000 && addr > 0x3FFF {
-		target = "-"
-		err = fmt.Errorf("address is out of range; addr: %#v", addr)
-		return data, err
+	if addr < 0x2000 || addr > 0x3FFF {
+		return 0, fmt.Errorf("failed to read ppu register, address is out of range; addr: %#v", addr)
 	}
 
+	var data byte
 	switch addr % 8 {
-	case 0:
-		target = "PPUCTRL"
-		data = p.registers.PPUCtrl.ToByte()
-	case 1:
-		target = "PPUMASK"
-		data = p.registers.PPUMask.ToByte()
 	case 2:
-		target = "PPUSTATUS"
-		data = p.registers.PPUStatus.ToByte()
+		// PPUSTATUS: 下位5ビットはオープンバス
+		data = p.registers.PPUStatus.ToByte() | (p.ioLatch & 0x1F)
 		p.internalRegisters.ClearW()
 		p.registers.PPUStatus.VBlankHasStarted = false
-	case 3:
-		target = "OAMADDR"
-		data = p.registers.OAMAddr
 	case 4:
-		target = "OAMDATA"
-		data = p.registers.OAMData
-	case 5:
-		target = "PPUSCROLL"
-		data = p.registers.PPUScroll.ToByte()
-	case 6:
-		target = "PPUADDR"
-		data = p.registers.PPUAddr.ToByte()
+		// OAMDATA: 読んでも OAMADDR は増えない
+		data = p.spController.ReadOAM(p.registers.OAMAddr)
 	case 7:
-		ppuaddr := p.registers.PPUAddr.ToFullAddress()
-		target = fmt.Sprintf("PPUDATA(from PPU Memory %#v)", ppuaddr)
-		data, err = p.bus.ReadByPPU(ppuaddr)
+		// PPUDATA: パレット以外は1回遅れて読める
+		vramAddr := p.internalRegisters.GetVRAMAddress()
+		v, err := p.bus.ReadByPPU(vramAddr)
 		if err != nil {
-			err = fmt.Errorf(": %w", err)
+			return 0, fmt.Errorf("failed to read PPUDATA; addr: %#v: %w", vramAddr, err)
 		}
-		p.incrementPPUADDR()
+		if vramAddr >= 0x3F00 {
+			// パレットはすぐに返す（上位2ビットはオープンバス）。バッファにはパレットの「下」のネームテーブルの値が入る
+			data = (v & 0x3F) | (p.ioLatch & 0xC0)
+			if p.readBuffer, err = p.bus.ReadByPPU(vramAddr - 0x1000); err != nil {
+				return 0, fmt.Errorf("failed to read PPUDATA; addr: %#v: %w", vramAddr-0x1000, err)
+			}
+		} else {
+			data = p.readBuffer
+			p.readBuffer = v
+		}
 		p.internalRegisters.IncrementV(p.registers.PPUCtrl)
 	default:
-		target = "-"
-		err = fmt.Errorf("address is out of range; addr: %#v", addr)
+		// 書き込み専用のレジスタはオープンバス
+		return p.ioLatch, nil
 	}
 
-	return data, err
+	p.ioLatch = data
+	return data, nil
 }
 
 // WriteRegisters ...
 func (p *PPU2) WriteRegisters(addr domain.Address, data byte) error {
-	var err error
-	var target string
-	log.Trace("begin[%#v] ...", addr)
-	defer func() {
-		if err != nil {
-			log.Warn("end[%#v][%#v] => %#v", addr, target, err)
-		} else {
-			log.Trace("end[%#v][%#v] <= %#v", addr, target, data)
-		}
-	}()
-
-	if addr < 0x2000 && addr > 0x3FFF && addr != 0x4014 {
-		target = "-"
-		err = fmt.Errorf("address is out of range; addr: %#v", addr)
-		return err
-	}
-
 	if addr == 0x4014 {
-		target = "OAMDMA"
 		p.registers.OAMDMA = data
-		p.enableOAMDMA = true
-		return err
+		if err := p.execOAMDMA(); err != nil {
+			return fmt.Errorf("failed to write OAMDMA: %w", err)
+		}
+		return nil
 	}
+
+	if addr < 0x2000 || addr > 0x3FFF {
+		return fmt.Errorf("failed to write ppu register, address is out of range; addr: %#v", addr)
+	}
+
+	p.ioLatch = data
 
 	switch addr % 8 {
 	case 0:
 		p.registers.PPUCtrl.UpdateAll(data)
 		p.internalRegisters.UpdateByPPUCtrl(data)
-		target = "PPUCTRL"
+		// VBlank 中に NMI を有効にすると、すぐに NMI が出る
+		p.sendNMI()
 	case 1:
 		p.registers.PPUMask.UpdateAll(data)
-		target = "PPUMASK"
 	case 2:
-		err = fmt.Errorf("PPURegister[PPUSTATUS] is read only; addr: %#v", addr)
-		target = "PPUSTATUS"
+		// PPUSTATUS は読み出し専用。書いても I/O ラッチが変わるだけ
 	case 3:
 		p.registers.OAMAddr = data
-		target = "OAMADDR"
 	case 4:
 		p.spController.WriteOAM(p.registers.OAMAddr, data)
-		p.registers.OAMAddr = p.registers.OAMAddr + 1
-		target = "OAMDATA"
+		p.registers.OAMAddr++
 	case 5:
-		p.registers.PPUScroll.Set(data)
 		p.internalRegisters.UpdateByPPUScroll(data)
-		target = "PPUSCROLL"
 	case 6:
-		p.registers.PPUAddr.Set(data)
 		p.internalRegisters.UpdateByPPUAddr(data)
-		target = "PPUADDR"
 	case 7:
-		ppuaddr := p.registers.PPUAddr.ToFullAddress()
-		target = fmt.Sprintf("PPUDATA(to PPU Memory %#v)", ppuaddr)
-		err = p.bus.WriteByPPU(ppuaddr, data)
-		if err != nil {
-			err = fmt.Errorf(": %w", err)
+		vramAddr := p.internalRegisters.GetVRAMAddress()
+		if err := p.bus.WriteByPPU(vramAddr, data); err != nil {
+			return fmt.Errorf("failed to write PPUDATA; addr: %#v: %w", vramAddr, err)
 		}
-		p.incrementPPUADDR()
 		p.internalRegisters.IncrementV(p.registers.PPUCtrl)
 	}
 
-	return err
+	return nil
 }
 
+// execOAMDMA ... CPU のアドレス空間の $XX00〜$XXFF を OAM へ転送する（OAMADDR から書き始める）
 func (p *PPU2) execOAMDMA() error {
-	p.enableOAMDMA = false
 	readAddrH := uint16(p.registers.OAMDMA) << 8
-	for readAddrL := 0; readAddrL <= 0xFF; readAddrL++ {
-		readAddr := domain.Address(readAddrH + uint16(readAddrL))
+	for readAddrL := uint16(0); readAddrL <= 0xFF; readAddrL++ {
+		readAddr := domain.Address(readAddrH | readAddrL)
 
 		// CPUのメモリマップにおけるアドレスからデータを読み込む
 		readData, err := p.bus.ReadByCPU(readAddr)
 		if err != nil {
-			err = fmt.Errorf(": %w", err)
-			return err
+			return fmt.Errorf("failed to read for OAMDMA; addr: %#v: %w", readAddr, err)
 		}
 
-		p.spController.WriteOAM(uint8(readAddrL), readData)
+		p.spController.WriteOAM(p.registers.OAMAddr, readData)
+		p.registers.OAMAddr++
 	}
 	return nil
 }
 
-// shift ... 各シフトレジスタのデータをシフト
-func (p *PPU2) shift() {
-	shouldSkip := p.dot < 2 || p.dot > 257
-	if p.dot >= 322 && p.dot <= 337 {
-		shouldSkip = false
-	}
-
-	if shouldSkip {
-		log.Trace("PPU[%v,%v]shift skipped", p.dot, p.scanline)
-		return
-	}
-
-	p.bgController.Shift()
-
-	log.Trace("PPU[%v,%v]shift completed", p.dot, p.scanline)
-}
-
-// setNextData ... 各シフトレジスタに次の値をセット
-func (p *PPU2) setNextData() {
-	// 9,17,25, ..., 257 もしくは 329, 337 のときだけセット
-	shouldSkip := p.dot < 9
-	if p.dot > 257 && p.dot < 329 {
-		shouldSkip = true
-	}
-	if p.dot > 337 {
-		shouldSkip = true
-	}
-	if (p.dot % 8) != 1 {
-		shouldSkip = true
-	}
-
-	if shouldSkip {
-		log.Trace("PPU[%v,%v]set next data skipped", p.dot, p.scanline)
-		return
-	}
-
-	attrIdx := p.internalRegisters.GetAttributeIndex()
-	p.bgController.SetupNextData(attrIdx)
-
-	log.Trace("PPU[%v,%v]set next data completed", p.dot, p.scanline)
-}
-
-// updatePixel ...
-func (p *PPU2) updatePixel() {
-	y := p.scanline
-	x := p.dot - 1
-
-	shouldSkip := y >= domain.ResolutionHeight
-	if x >= domain.ResolutionWidth {
-		shouldSkip = true
-	}
-
-	if shouldSkip {
-		log.Trace("PPU[%v,%v]update pixel skipped", p.dot, p.scanline)
-		return
-	}
-
-	var bgPixel, spPixel color.RGBA
-	var spAttr byte
-
-	if p.registers.PPUMask.EnableBackground {
-		bgPixel = p.bgController.MakePixel(p.internalRegisters.GetFineX())
-	}
-	if p.registers.PPUMask.EnableSprite {
-		spPixel, spAttr = p.spController.MakePixel()
-	}
-
-	if bgPixel.A == 0 && spPixel.A == 0 {
-		p.images[y][x] = color.RGBA{R: 0, G: 0, B: 0, A: 0xFF}
-		return
-	}
-	if bgPixel.A == 0 && spPixel.A != 0 {
-		p.images[y][x] = spPixel
-		return
-	}
-	if bgPixel.A != 0 && spPixel.A == 0 {
-		p.images[y][x] = bgPixel
-		return
-	}
-	if (spAttr & 0x08) == 0x08 {
-		p.images[y][x] = bgPixel
-		return
-	}
-	p.images[y][x] = spPixel
-
-	//log.Trace("PPU[%v,%v]update pixel completed (x,y)=(%v,%v), (r,g,b)=(%v,%v,%v)", p.dot, p.scanline, x, y, pixel.R, pixel.G, pixel.B)
-}
-
-func (p *PPU2) incrementHorizontal() error {
-	p.internalRegisters.IncrementHorizontal()
-	return nil
-}
-
-func (p *PPU2) incrementVertical() error {
-	p.internalRegisters.IncrementVertical()
-	return nil
-}
-
-func (p *PPU2) updateHorizontalToLeftEdge() error {
-	p.internalRegisters.UpdateHorizontalToLeftEdge()
-	return nil
-}
-
-func (p *PPU2) updateVerticalToTopEdge() error {
-	p.internalRegisters.UpdateVerticalToTopEdge()
-	return nil
-}
-
-func (p *PPU2) fetchNTByte() error {
-	log.Trace("PPU[%v,%v] fetch NT byte ...", p.dot, p.scanline)
-
-	addr := p.internalRegisters.GetTileIndexAddress()
-
-	var err error
-	if p.bgController.NextTileIndex, err = p.bus.ReadByPPU(addr); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-
-	log.Trace("PPU[%v,%v] fetch NT byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextTileIndex)
-	return nil
-}
-
-func (p *PPU2) fetchATByte() error {
-	log.Trace("PPU[%v,%v] fetch AT byte ...", p.dot, p.scanline)
-
-	addr := p.internalRegisters.GetAttributeAddress()
-
-	var err error
-	if p.bgController.NextAttributeTable, err = p.bus.ReadByPPU(addr); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-
-	log.Trace("PPU[%v,%v] fetch AT byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextAttributeTable)
-	return nil
-}
-
-func (p *PPU2) fetchLowBGTileByte() error {
-	log.Trace("PPU[%v,%v] fetch Low BG Tile byte ...", p.dot, p.scanline)
-
-	addr := p.internalRegisters.GetTilePatternLowAddress(p.bgController.NextTileIndex)
-
-	var err error
-	if p.bgController.NextTilePatternL, err = p.bus.ReadByPPU(addr); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-
-	log.Trace("PPU[%v,%v] fetch Low BG Tile byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextTilePatternL)
-	return nil
-}
-
-func (p *PPU2) fetchHighBGTileByte() error {
-	log.Trace("PPU[%v,%v] fetch High BG Tile byte ...", p.dot, p.scanline)
-
-	addr := p.internalRegisters.GetTilePatternHighAddress(p.bgController.NextTileIndex)
-
-	var err error
-	if p.bgController.NextTilePatternH, err = p.bus.ReadByPPU(addr); err != nil {
-		return fmt.Errorf(": %w", err)
-	}
-
-	log.Trace("PPU[%v,%v] fetch High BG Tile byte (addr: %#v) => %#v", p.dot, p.scanline, addr, p.bgController.NextTilePatternH)
-	return nil
-}
-
-// setVBlankFlag ...
-func (p *PPU2) setVBlankFlag() error {
-	p.registers.PPUStatus.VBlankHasStarted = true
-	return nil
-}
-
-// clearFlags ...
-func (p *PPU2) clearFlags() error {
-	p.registers.PPUStatus.VBlankHasStarted = false
-	p.rendered = false
-	return nil
-}
-
-// clearSecondaryOAM ...
-func (p *PPU2) clearSecondaryOAM() error {
-	spriteIdx := (p.dot & 0x1C) >> 2
-	byteIdx := p.dot & 0x03
-	p.spController.ClearSecondaryOAM(spriteIdx, byteIdx)
-	return nil
-}
-
-// evaluateSprite ...
-func (p *PPU2) evaluateSprite() error {
-	p.spController.EvaluateSprite(p.scanline)
-	return nil
-}
-
-// fetchSprite ...
-func (p *PPU2) fetchSprite() error {
-	if (p.dot % 8) != 0 {
-		return nil
-	}
-
-	p.spController.FetchSprite(p.scanline, p.registers.PPUCtrl.SpritePatternTableIndex)
-	return nil
-}
-
-// updateSpriteController ...
-func (p *PPU2) updateSpriteController() error {
-
-	if p.scanline >= 240 && p.scanline <= 260 {
-		return nil
-	}
-
-	if p.scanline <= 239 && p.dot >= 1 && p.dot <= 256 {
-		p.spController.Shift()
-	}
-
-	if p.dot >= 1 && p.dot <= 64 {
-		if err := p.clearSecondaryOAM(); err != nil {
-			return fmt.Errorf(": %w", err)
-		}
-		return nil
-	}
-	if p.dot >= 65 && p.dot <= 256 {
-		if err := p.evaluateSprite(); err != nil {
-			return fmt.Errorf(": %w", err)
-		}
-		return nil
-	}
-	if p.dot >= 257 && p.dot <= 320 {
-		if err := p.fetchSprite(); err != nil {
-			return fmt.Errorf(": %w", err)
-		}
-		return nil
-	}
-
-	return nil
-}
-
-// run1Cycle ...
-func (p *PPU2) run1Cycle() error {
-	log.Trace("PPU[%v,%v] run start", p.dot, p.scanline)
-	defer log.Trace("PPU[%v,%v] run end: internal register : %#v", p.dot, p.scanline, *p.internalRegisters)
-
-	p.shift()
-	p.setNextData()
-	p.updatePixel()
-
+// sendNMI ... NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える
+func (p *PPU2) sendNMI() {
 	p.bus.SendNMI(p.registers.PPUCtrl.NMIEnable && p.registers.PPUStatus.VBlankHasStarted)
+}
 
-	// 次の仕様にしたがって更新
-	// http://wiki.nesdev.com/w/index.php/PPU_rendering
+// fetchBackground ... 8ドット周期の BG のタイル取得
+func (p *PPU2) fetchBackground() error {
+	var err error
+	switch p.dot % 8 {
+	case 1:
+		addr := p.internalRegisters.GetTileIndexAddress()
+		if p.bgController.NextTileIndex, err = p.bus.ReadByPPU(addr); err != nil {
+			return fmt.Errorf("failed to fetch NT byte; addr: %#v: %w", addr, err)
+		}
+	case 3:
+		addr := p.internalRegisters.GetAttributeAddress()
+		attr, err := p.bus.ReadByPPU(addr)
+		if err != nil {
+			return fmt.Errorf("failed to fetch AT byte; addr: %#v: %w", addr, err)
+		}
+		p.bgController.NextAttribute = (attr >> p.internalRegisters.GetAttributeShift()) & 0x03
+	case 5:
+		addr := p.internalRegisters.GetTilePatternLowAddress(p.registers.PPUCtrl.BackgroundPatternTableIndex, p.bgController.NextTileIndex)
+		if p.bgController.NextTilePatternL, err = p.bus.ReadByPPU(addr); err != nil {
+			return fmt.Errorf("failed to fetch low BG tile byte; addr: %#v: %w", addr, err)
+		}
+	case 7:
+		addr := p.internalRegisters.GetTilePatternHighAddress(p.registers.PPUCtrl.BackgroundPatternTableIndex, p.bgController.NextTileIndex)
+		if p.bgController.NextTilePatternH, err = p.bus.ReadByPPU(addr); err != nil {
+			return fmt.Errorf("failed to fetch high BG tile byte; addr: %#v: %w", addr, err)
+		}
+	case 0:
+		p.bgController.SetupNextData()
+		p.internalRegisters.IncrementHorizontal()
+	}
+	return nil
+}
 
-	if err := p.updateSpriteController(); err != nil {
-		return fmt.Errorf(": %w", err)
+// renderPixel ... 今のドット（x = dot - 1）の色を決める
+func (p *PPU2) renderPixel() error {
+	x := int(p.dot) - 1
+	y := int(p.scanline)
+	mask := p.registers.PPUMask
+
+	var bgPalette, bgPixel byte
+	if mask.EnableBackground && (x >= 8 || mask.DisableBackgroundMask) {
+		bgPalette, bgPixel = p.bgController.MakePixel(p.internalRegisters.GetFineX())
 	}
 
-	// Visible scanlines (0-239)
-	if p.scanline <= 239 {
-		if p.dot == 0 {
-			return nil
-		}
+	var spPalette, spPixel byte
+	var behind, isZero bool
+	if mask.EnableSprite && (x >= 8 || mask.DisableSpriteMask) {
+		spPalette, spPixel, behind, isZero = p.spController.MakePixel(x)
+	}
 
-		if p.dot >= 258 && p.dot <= 320 {
-			return nil
+	// スプライト0ヒット: 0 番のスプライトと BG の不透明なドットが重なった（X = 255 は除く）
+	if isZero && bgPixel != 0 && spPixel != 0 && x != 255 {
+		p.registers.PPUStatus.SpriteZeroHit = true
+	}
+
+	// パレットのアドレス（$3F00 からのオフセット）
+	var paletteAddr byte
+	switch {
+	case bgPixel == 0 && spPixel == 0:
+		paletteAddr = 0
+	case bgPixel == 0 || (spPixel != 0 && !behind):
+		paletteAddr = 0x10 | spPalette<<2 | spPixel
+	default:
+		paletteAddr = bgPalette<<2 | bgPixel
+	}
+
+	c, err := p.bus.ReadByPPU(domain.Address(0x3F00) | domain.Address(paletteAddr))
+	if err != nil {
+		return fmt.Errorf("failed to read palette; offset: %#v: %w", paletteAddr, err)
+	}
+	r, g, b := domain.GetSystemColor(c)
+	p.images[y][x] = color.RGBA{R: r, G: g, B: b, A: 0xFF}
+	return nil
+}
+
+// run1Cycle ... 1ドット進める
+//
+// 次の仕様にしたがって更新する（docs/spec/ppu.md）
+// http://wiki.nesdev.com/w/index.php/PPU_rendering
+func (p *PPU2) run1Cycle() error {
+	renderingEnabled := p.registers.PPUMask.IsRenderingEnabled()
+	visibleLine := p.scanline < domain.ResolutionHeight
+	preRenderLine := p.scanline == ppuPreRenderLine
+	renderLine := visibleLine || preRenderLine
+	visibleDot := p.dot >= 1 && p.dot <= 256
+	prefetchDot := p.dot >= 321 && p.dot <= 336
+
+	if visibleLine && visibleDot {
+		if renderingEnabled {
+			if err := p.renderPixel(); err != nil {
+				return fmt.Errorf(": %w", err)
+			}
+		} else {
+			// 描画が無効なときは背景色を出す
+			if err := p.renderBackdrop(); err != nil {
+				return fmt.Errorf(": %w", err)
+			}
+		}
+	}
+
+	if renderingEnabled && renderLine {
+		if visibleDot || prefetchDot {
+			p.bgController.Shift()
+			if err := p.fetchBackground(); err != nil {
+				return fmt.Errorf(": %w", err)
+			}
 		}
 
 		if p.dot == 256 {
-			if err := p.incrementVertical(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
+			p.internalRegisters.IncrementVertical()
 		}
 		if p.dot == 257 {
-			if err := p.updateHorizontalToLeftEdge(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		}
-		// if p.dot >= 249 && p.dot <= 255 {
-		// 	// unused tile fetch
-		// 	return nil
-		// }
+			p.internalRegisters.UpdateHorizontalToLeftEdge()
 
-		switch p.dot % 8 {
-		case 0:
-			if err := p.incrementHorizontal(); err != nil {
-				return fmt.Errorf(": %w", err)
+			// 次のラインのスプライトを選ぶ。プリレンダーラインではスプライト評価をしない
+			if visibleLine {
+				overflow, err := p.spController.EvaluateSprite(p.scanline, p.registers.PPUCtrl.SpriteHeight(), p.registers.PPUCtrl.SpritePatternTableIndex)
+				if err != nil {
+					return fmt.Errorf(": %w", err)
+				}
+				if overflow {
+					p.registers.PPUStatus.SpriteOverflow = true
+				}
+			} else {
+				p.spController.ClearLineSprites()
 			}
-			return nil
-		case 1:
-			if err := p.fetchNTByte(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		case 3:
-			if err := p.fetchATByte(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		case 5:
-			if err := p.fetchLowBGTileByte(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		case 7:
-			if err := p.fetchHighBGTileByte(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		default:
-			return nil
+		}
+		if preRenderLine && p.dot >= 280 && p.dot <= 304 {
+			p.internalRegisters.UpdateVerticalToTopEdge()
 		}
 	}
 
-	if p.scanline == 241 && p.dot == 1 {
-		if err := p.setVBlankFlag(); err != nil {
-			return fmt.Errorf(": %w", err)
-		}
-		return nil
+	if p.scanline == ppuVBlankLine && p.dot == 1 {
+		p.registers.PPUStatus.VBlankHasStarted = true
+		p.sendNMI()
 	}
 
-	// Pre-render line (261)
-	if p.scanline == 261 {
-		if p.dot == 1 {
-			if err := p.clearFlags(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		}
-
-		if p.dot == 257 {
-			if err := p.updateHorizontalToLeftEdge(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		}
-		if p.dot >= 280 && p.dot <= 304 {
-			if err := p.updateVerticalToTopEdge(); err != nil {
-				return fmt.Errorf(": %w", err)
-			}
-			return nil
-		}
-
-		if (p.dot >= 321 && p.dot <= 336) || (p.dot >= 2 && p.dot <= 256) {
-			switch p.dot % 8 {
-			case 0:
-				if err := p.incrementHorizontal(); err != nil {
-					return fmt.Errorf(": %w", err)
-				}
-				return nil
-			case 1:
-				if err := p.fetchNTByte(); err != nil {
-					return fmt.Errorf(": %w", err)
-				}
-				return nil
-			case 3:
-				if err := p.fetchATByte(); err != nil {
-					return fmt.Errorf(": %w", err)
-				}
-				return nil
-			case 5:
-				if err := p.fetchLowBGTileByte(); err != nil {
-					return fmt.Errorf(": %w", err)
-				}
-				return nil
-			case 7:
-				if err := p.fetchHighBGTileByte(); err != nil {
-					return fmt.Errorf(": %w", err)
-				}
-				return nil
-			default:
-				return nil
-			}
-		}
-		return nil
+	if preRenderLine && p.dot == 1 {
+		p.registers.PPUStatus.VBlankHasStarted = false
+		p.registers.PPUStatus.SpriteZeroHit = false
+		p.registers.PPUStatus.SpriteOverflow = false
+		p.rendered = false
+		p.sendNMI()
 	}
 
 	return nil
+}
+
+// renderBackdrop ... 描画が無効なときのドット（背景色 $3F00）
+func (p *PPU2) renderBackdrop() error {
+	c, err := p.bus.ReadByPPU(0x3F00)
+	if err != nil {
+		return fmt.Errorf("failed to read backdrop color: %w", err)
+	}
+	r, g, b := domain.GetSystemColor(c)
+	p.images[p.scanline][p.dot-1] = color.RGBA{R: r, G: g, B: b, A: 0xFF}
+	return nil
+}
+
+// nextDot ... dot・scanline を1つ進める
+func (p *PPU2) nextDot() {
+	// 描画が有効なとき、奇数フレームはプリレンダーラインの dot 339 の次が (0, 0) になる
+	if p.scanline == ppuPreRenderLine && p.dot == 339 && p.oddFrame && p.registers.PPUMask.IsRenderingEnabled() {
+		p.dot = ppuDotsPerLine - 1
+	}
+
+	p.dot++
+	if p.dot < ppuDotsPerLine {
+		return
+	}
+	p.dot = 0
+
+	p.scanline++
+	if p.scanline <= ppuPreRenderLine {
+		return
+	}
+	p.scanline = 0
+	p.oddFrame = !p.oddFrame
 }
 
 // Run ... 指定サイクル数だけ実行
@@ -608,42 +379,18 @@ func (p *PPU2) Run(cycle int) (*domain.Screen, error) {
 	}()
 
 	for i := 0; i < cycle; i++ {
-		if p.enableOAMDMA {
-			if err := p.execOAMDMA(); err != nil {
-				return nil, fmt.Errorf(": %w", err)
-			}
-			continue
-		}
-
 		if err := p.run1Cycle(); err != nil {
 			return nil, fmt.Errorf(": %w", err)
 		}
-
-		if p.dot < 340 {
-			p.dot++
-			continue
-		}
-
-		p.dot = 0
-
-		if p.scanline < 261 {
-			p.scanline++
-			continue
-		}
-
-		p.scanline = 0
+		p.nextDot()
 	}
 
 	// post-render line のときだけ1回返す
-	if p.scanline == 240 && !p.rendered {
+	if p.scanline == domain.ResolutionHeight && !p.rendered {
 		log.Trace("PPU[%v,%v] return images", p.dot, p.scanline)
 		p.rendered = true
 		return &domain.Screen{
-			TileImages:            nil,
-			SpriteImages:          nil,
-			DisableSpriteMask:     false,
-			DisableBackgroundMask: false,
-			Images:                p.images,
+			Images: p.images,
 		}, nil
 	}
 	return nil, nil

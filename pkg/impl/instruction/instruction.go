@@ -260,11 +260,13 @@ func (b *BaseInstruction) FetchAsOperand() (op []byte, err error) {
 }
 
 func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCrossed bool, err error) {
-	log.Trace("BaseInstruction.makeAddress[%#v][%#v] ...", b.ocp.AddressingMode, op)
+	if log.IsEnabled(log.LevelTrace) {
+		log.Trace("BaseInstruction.makeAddress[%#v][%#v] ...", b.ocp.AddressingMode, op)
+	}
 	defer func() {
 		if err != nil {
 			log.Warn("BaseInstruction.makeAddress[%#v][%#v] => %#v", b.ocp.AddressingMode, op, err)
-		} else {
+		} else if log.IsEnabled(log.LevelTrace) {
 			log.Trace("BaseInstruction.makeAddress[%#v][%#v] => %#v", b.ocp.AddressingMode, op, addr)
 		}
 	}()

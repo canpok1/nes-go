@@ -1,96 +1,56 @@
 package component
 
-import (
-	"image/color"
-	"nes-go/pkg/domain"
-)
-
-// BackgroundController ...
+// BackgroundController ... BG のタイルの取得結果とシフトレジスタ
+//
+// パターン（下位・上位プレーン）と属性（パレット番号の2ビット）を 16 ビットのシフトレジスタで持つ。
+// 上位8ビットが今描いているタイル、下位8ビットが次のタイル。毎ドット左へ1ビットずつシフトし、
+// fine X で選んだビット（bit 15 - fine X）を出力する
 type BackgroundController struct {
-	patternRegisterL   *ShiftRegister16bit
-	patternRegisterH   *ShiftRegister16bit
-	attributeRegisterL *ShiftRegister16bit
-	attributeRegisterH *ShiftRegister16bit
+	patternRegisterL   uint16
+	patternRegisterH   uint16
+	attributeRegisterL uint16
+	attributeRegisterH uint16
 
-	NextTileIndex      byte
-	NextAttributeTable byte
-	NextTilePatternL   byte
-	NextTilePatternH   byte
-
-	bus domain.Bus
+	NextTileIndex    byte
+	NextAttribute    byte // 次のタイルのパレット番号（属性バイトから取り出した2ビット）
+	NextTilePatternL byte
+	NextTilePatternH byte
 }
 
 // NewBackgroundController ...
 func NewBackgroundController() *BackgroundController {
-	return &BackgroundController{
-		patternRegisterL:   &ShiftRegister16bit{},
-		patternRegisterH:   &ShiftRegister16bit{},
-		attributeRegisterL: &ShiftRegister16bit{},
-		attributeRegisterH: &ShiftRegister16bit{},
-		NextTileIndex:      0,
-		NextAttributeTable: 0,
-		NextTilePatternL:   0,
-		NextTilePatternH:   0,
-	}
+	return &BackgroundController{}
 }
 
-// SetBus ...
-func (b *BackgroundController) SetBus(bus domain.Bus) {
-	b.bus = bus
-}
-
-// Shift ...
+// Shift ... 各シフトレジスタを1ビットシフトする
 func (b *BackgroundController) Shift() {
-	b.patternRegisterL.Shift()
-	b.patternRegisterH.Shift()
-	b.attributeRegisterL.Shift()
-	b.attributeRegisterH.Shift()
+	b.patternRegisterL <<= 1
+	b.patternRegisterH <<= 1
+	b.attributeRegisterL <<= 1
+	b.attributeRegisterH <<= 1
 }
 
-// SetupNextData ... フェッチしたデータのセットアップ
-func (b *BackgroundController) SetupNextData(attrIdx byte) {
-	b.patternRegisterL.SetHigh(swapbit(b.NextTilePatternL))
-	b.patternRegisterH.SetHigh(swapbit(b.NextTilePatternH))
-
-	attr := (b.NextAttributeTable & (0x03 << attrIdx)) >> attrIdx
+// SetupNextData ... 取得した次のタイルをシフトレジスタの下位8ビットに入れる
+func (b *BackgroundController) SetupNextData() {
+	b.patternRegisterL = (b.patternRegisterL & 0xFF00) | uint16(b.NextTilePatternL)
+	b.patternRegisterH = (b.patternRegisterH & 0xFF00) | uint16(b.NextTilePatternH)
 
 	// 1タイルにおける属性（適用するパレット番号）は同じなので全ビットを揃える
-	if (attr & 0x01) == 0x01 {
-		b.attributeRegisterL.SetHigh(0xFF)
+	b.attributeRegisterL &= 0xFF00
+	if (b.NextAttribute & 0x01) == 0x01 {
+		b.attributeRegisterL |= 0x00FF
 	}
-	if (attr & 0x02) == 0x02 {
-		b.attributeRegisterH.SetHigh(0xFF)
+	b.attributeRegisterH &= 0xFF00
+	if (b.NextAttribute & 0x02) == 0x02 {
+		b.attributeRegisterH |= 0x00FF
 	}
 }
 
-// MakePixel ...
-func (b *BackgroundController) MakePixel(fineX uint8) color.RGBA {
-	shift := fineX
+// MakePixel ... 今のドットのパレット番号（0〜3）とドットの値（0〜3、0 は透明）を返す
+func (b *BackgroundController) MakePixel(fineX uint8) (paletteNo byte, pixel byte) {
+	bit := 15 - uint16(fineX&0x07)
 
-	attrL := (b.attributeRegisterL.GetLow() & (0x01 << shift)) >> shift
-	attrH := (b.attributeRegisterH.GetLow() & (0x01 << shift)) >> shift
-	attr := (attrH << 1) | attrL
-
-	palette := b.bus.GetPalette(attr)
-
-	patternL := (b.patternRegisterL.GetLow() & (0x01 << shift)) >> shift
-	patternH := (b.patternRegisterH.GetLow() & (0x01 << shift)) >> shift
-	pattern := (patternH << 1) | patternL
-
-	red, green, blue := palette.GetColor(pattern)
-	return color.RGBA{R: red, G: green, B: blue, A: 0xFF}
-}
-
-func swapbit(b byte) byte {
-	swapped := byte(0)
-
-	for i := 0; i < 8; i++ {
-		swapped = swapped << 1
-		if (b & 0x01) == 0x01 {
-			swapped = swapped | 0x01
-		}
-		b = b >> 1
-	}
-
-	return swapped
+	pixel = byte((b.patternRegisterH>>bit)&0x01)<<1 | byte((b.patternRegisterL>>bit)&0x01)
+	paletteNo = byte((b.attributeRegisterH>>bit)&0x01)<<1 | byte((b.attributeRegisterL>>bit)&0x01)
+	return paletteNo, pixel
 }

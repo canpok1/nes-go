@@ -21,7 +21,7 @@ coding-rule-reviewer エージェントが見る。根拠は docs/development/co
 
 - エラー：下位のエラーを `fmt.Errorf` の `%w` で包んで返しているか（`golang.org/x/xerrors` は使わない）。新しいエラーのメッセージは英語で `failed to <動詞>, <理由>; <名前>: <値>` の形か
 - CPU 命令：命令を足したとき、4か所（pkg/domain/consts.go の `Mnemonic` と `OpcodeProps`、pkg/impl/instruction/ の命令ファイル、instruction.go の `Factory.Make`）がそろっているか。`Execute` で `recorder` の `Mnemonic`・`Documented`・`AddressingMode`・`Data` を設定しているか。サイクル数の追加分（ページをまたぐとき・分岐するとき）を `Execute` で足しているか
-- PPU：修正を使われていない pkg/impl/ppu.go ではなく ppu2.go に入れているか
+- PPU：修正を pkg/impl/ppu2.go と pkg/impl/component/ の部品（レジスタ・BG / スプライトの制御）に入れているか
 - 置き場所：pkg/domain に実装の詳細を入れていないか。pkg/impl/component に impl の外で使うものを入れていないか。新しいパッケージの依存の向きが architecture.md と .golangci.yml の depguard にそろっているか
 - 命名：エクスポートする識別子に `// 名前 ...` のコメントがあるか。アドレスを `domain.Address` で扱っているか。`pkg/impl`・`pkg/frontend` のコンストラクタが domain の interface を返しているか
 

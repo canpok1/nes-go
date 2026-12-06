@@ -67,6 +67,7 @@ go run ./cmd/nes-headless [フラグ] <ROMファイルのパス>
 | `-shot-every N` | N フレームごとに PNG を保存する |
 | `-out <ディレクトリ>` | PNG の保存先（既定はカレントディレクトリ） |
 | `-watch 0x0770,0x075F` | PNG を保存するときに、CPU のアドレスの値をログに出す（ゲームの状態の確認用） |
+| `-cpuprofile <パス>` | CPU プロファイルを書き出す（`go tool pprof` で読む。性能の調査用） |
 
 入力スクリプトは1行に「フレーム数 ボタン...」を書く（`pkg/headless/script.go`）。ボタンは `A` `B` `SELECT` `START` `UP` `DOWN` `LEFT` `RIGHT`、何も押さない行は `-`。`#` 以降はコメント。
 

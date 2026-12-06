@@ -17,7 +17,9 @@ func (c *BCS) Execute(op []byte) (cycle int, err error) {
 	mode := c.ocp.AddressingMode
 	cycle = c.ocp.Cycle
 
-	log.Trace("begin[%#x][%v][%v][%#v] ...", c.registers.PC, mne, mode, op)
+	if log.IsEnabled(log.LevelTrace) {
+		log.Trace("begin[%#x][%v][%v][%#v] ...", c.registers.PC, mne, mode, op)
+	}
 
 	c.recorder.Mnemonic = mne
 	c.recorder.Documented = c.ocp.Documented
@@ -26,7 +28,7 @@ func (c *BCS) Execute(op []byte) (cycle int, err error) {
 	defer func() {
 		if err != nil {
 			log.Warn("end[%v][%v][%#v] => %v", mne, mode, op, err)
-		} else {
+		} else if log.IsEnabled(log.LevelTrace) {
 			log.Trace("end[%v][%v][%#v] => completed", mne, mode, op)
 		}
 	}()

@@ -35,6 +35,11 @@ var config = Config{
 	enableFuncName:   true,
 }
 
+// IsEnabled ... level のログが出力されるか。出力のための値を作るのが重い（Recorder.String() など）ときに先に確かめる
+func IsEnabled(level Level) bool {
+	return config.logLevel <= level
+}
+
 // SetOutput ...
 func SetOutput(w io.Writer) {
 	log.SetOutput(w)

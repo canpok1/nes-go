@@ -11,10 +11,23 @@ import (
 // INESHeader ...
 // 仕様: https://wiki.nesdev.com/w/index.php/INES
 type INESHeader struct {
-	PRGROMSize uint8 // 4: Size of PRG ROM in 16 KB units
-	CHRROMSize uint8 // 5: Size of CHR ROM in 8 KB units (Value 0 means the board uses CHR RAM)
-
+	PRGROMSize uint8     // 4: Size of PRG ROM in 16 KB units
+	CHRROMSize uint8     // 5: Size of CHR ROM in 8 KB units (Value 0 means the board uses CHR RAM)
+	Mirroring  Mirroring // 6: bit 0（bit 3 が 1 なら4画面）
+	MapperNo   uint8     // 6 の上位4ビット（下位）と 7 の上位4ビット（上位）
 }
+
+// Mirroring ... ネームテーブルのミラーリング
+type Mirroring uint8
+
+const (
+	// MirroringHorizontal ... 水平ミラーリング（$2000=$2400、$2800=$2C00）
+	MirroringHorizontal Mirroring = iota
+	// MirroringVertical ... 垂直ミラーリング（$2000=$2800、$2400=$2C00）
+	MirroringVertical
+	// MirroringFourScreen ... 4画面（カートリッジが VRAM を足して4面を独立に持つ）
+	MirroringFourScreen
+)
 
 // PRGROM ...
 type PRGROM []byte
@@ -66,9 +79,27 @@ func parseINESHeader(rom []byte) (*INESHeader, error) {
 	prg := uint8(rom[4])
 	chr := uint8(rom[5])
 
+	var flags6, flags7 byte
+	if len(rom) >= 8 {
+		flags6 = rom[6]
+		flags7 = rom[7]
+	} else if len(rom) == 7 {
+		flags6 = rom[6]
+	}
+
+	mirroring := MirroringHorizontal
+	if flags6&0x01 == 0x01 {
+		mirroring = MirroringVertical
+	}
+	if flags6&0x08 == 0x08 {
+		mirroring = MirroringFourScreen
+	}
+
 	return &INESHeader{
 		PRGROMSize: prg,
 		CHRROMSize: chr,
+		Mirroring:  mirroring,
+		MapperNo:   (flags7 & 0xF0) | (flags6 >> 4),
 	}, nil
 }
 

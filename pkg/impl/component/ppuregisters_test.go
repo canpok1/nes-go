@@ -1,8 +1,6 @@
 package component_test
 
-// PPU レジスタの部品の、現状の振る舞いを固定するテスト。
-// 実機と違う振る舞い（既知のバグ）もそのまま期待値にしており、該当するケースには
-// 「現状の振る舞い（実機と異なる）」とコメントで書いている。
+// PPU レジスタの部品のテスト
 
 import (
 	"nes-go/pkg/domain"
@@ -11,77 +9,171 @@ import (
 	"testing"
 )
 
-func TestPPUAddrSet(t *testing.T) {
+func TestPPUInternalRegistersPPUAddr(t *testing.T) {
 	tests := []struct {
 		name      string
 		writes    []byte
-		wantFull  domain.Address
-		wantByte  byte
-		increment uint16 // 書き込みのあとに Increment する量（0 ならしない）
+		increment bool // 書き込みのあとに +1 する
+		incBy32   bool // +1 の代わりに +32
+		want      domain.Address
 	}{
 		{
-			name:     "when write once, full address is not updated and ToByte returns the high byte",
-			writes:   []byte{0x21},
-			wantFull: 0x0000,
-			wantByte: 0x21,
+			name:   "when write once, v is not updated",
+			writes: []byte{0x21},
+			want:   0x0000,
 		},
 		{
-			name:     "when write twice, full address is high<<8|low and ToByte returns the low byte",
-			writes:   []byte{0x21, 0x08},
-			wantFull: 0x2108,
-			wantByte: 0x08,
+			name:   "when write twice, v is high<<8|low",
+			writes: []byte{0x21, 0x08},
+			want:   0x2108,
 		},
 		{
-			name:     "when write 3 times, full address keeps the previous value",
-			writes:   []byte{0x21, 0x08, 0x3F},
-			wantFull: 0x2108,
-			wantByte: 0x3F,
+			name:   "when write 4 times, v is made from the 3rd and 4th writes",
+			writes: []byte{0x21, 0x08, 0x3F, 0x10},
+			want:   0x3F10,
 		},
 		{
-			name:     "when write 4 times, full address is made from the 3rd and 4th writes",
-			writes:   []byte{0x21, 0x08, 0x3F, 0x10},
-			wantFull: 0x3F10,
-			wantByte: 0x10,
+			name:   "when write 0xA6,0x54, high byte is masked to 6 bits and v is 0x2654",
+			writes: []byte{0xA6, 0x54},
+			want:   0x2654,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: 上位バイトを 6 ビット（0x3F）でマスクしない
-			name:     "when write 0xA6,0x54, full address is 0xA654 without 14-bit mask (known bug)",
-			writes:   []byte{0xA6, 0x54},
-			wantFull: 0xA654,
-			wantByte: 0x54,
-		},
-		{
-			name:      "when increment by 32 after 0x2108, full address is 0x2128",
+			name:      "when increment by 32 after 0x2108, v is 0x2128",
 			writes:    []byte{0x21, 0x08},
-			increment: 32,
-			wantFull:  0x2128,
-			wantByte:  0x08,
+			increment: true,
+			incBy32:   true,
+			want:      0x2128,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: インクリメントで 0x3FFF を超えても折り返さない
-			name:      "when increment by 1 after 0x3FFF, full address is 0x4000 (known bug)",
+			name:      "when increment by 1 after 0x3FFF, VRAM address wraps to 0x0000",
 			writes:    []byte{0x3F, 0xFF},
-			increment: 1,
-			wantFull:  0x4000,
-			wantByte:  0xFF,
+			increment: true,
+			want:      0x0000,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := &component.PPUAddr{}
+			r := component.NewPPUInnerRegisters()
 			for _, d := range tt.writes {
-				a.Set(d)
+				r.UpdateByPPUAddr(d)
 			}
-			if tt.increment != 0 {
-				a.Increment(tt.increment)
+			if tt.increment {
+				ctrl := &component.PPUCtrl{}
+				if tt.incBy32 {
+					ctrl.VRAMAddressIncrementMode = 1
+				}
+				r.IncrementV(ctrl)
 			}
 
-			if got := a.ToFullAddress(); got != tt.wantFull {
-				t.Errorf("wrong full address\ngot : %#v\nwant: %#v", got, tt.wantFull)
+			if got := r.GetVRAMAddress(); got != tt.want {
+				t.Errorf("wrong VRAM address\ngot : %#v\nwant: %#v", got, tt.want)
 			}
-			if got := a.ToByte(); got != tt.wantByte {
-				t.Errorf("wrong byte\ngot : %#v\nwant: %#v", got, tt.wantByte)
+		})
+	}
+}
+
+func TestPPUInternalRegistersPPUScroll(t *testing.T) {
+	tests := []struct {
+		name      string
+		ctrl      byte // 先に PPUCTRL に書く値
+		scrolls   []byte
+		wantTile  domain.Address // 水平・垂直コピーのあとのタイル番号のアドレス
+		wantFineX byte
+	}{
+		{
+			name:      "when scroll x=0x0D and y=0x00, coarse X is 1 and fine X is 5",
+			scrolls:   []byte{0x0D, 0x00},
+			wantTile:  0x2001,
+			wantFineX: 5,
+		},
+		{
+			name:      "when scroll y=0x10 and name table 1, coarse Y is 2 and name table is 0x2400",
+			ctrl:      0x01,
+			scrolls:   []byte{0x00, 0x10},
+			wantTile:  0x2440,
+			wantFineX: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := component.NewPPUInnerRegisters()
+			r.UpdateByPPUCtrl(tt.ctrl)
+			for _, d := range tt.scrolls {
+				r.UpdateByPPUScroll(d)
+			}
+			r.UpdateHorizontalToLeftEdge()
+			r.UpdateVerticalToTopEdge()
+
+			if got := r.GetTileIndexAddress(); got != tt.wantTile {
+				t.Errorf("wrong tile index address\ngot : %#v\nwant: %#v", got, tt.wantTile)
+			}
+			if got := r.GetFineX(); got != tt.wantFineX {
+				t.Errorf("wrong fine X\ngot : %#v\nwant: %#v", got, tt.wantFineX)
+			}
+		})
+	}
+}
+
+func TestPPUInternalRegistersBackgroundAddress(t *testing.T) {
+	tests := []struct {
+		name          string
+		addr          []byte // PPUADDR に書いて v を決める
+		patternTblIdx uint8
+		tileIndex     byte
+		wantAttr      domain.Address
+		wantShift     byte
+		wantPatternL  domain.Address
+	}{
+		{
+			// v の bit 12〜14（fine Y）は PPUADDR の 0x20 の bit 5 から 2 になる
+			name:         "when v is 0x2000, attribute is 0x23C0 top left and pattern is table 0 with fine Y 2",
+			addr:         []byte{0x20, 0x00},
+			tileIndex:    0x24,
+			wantAttr:     0x23C0,
+			wantShift:    0,
+			wantPatternL: 0x0242,
+		},
+		{
+			// coarse X = 6（右の区画）、coarse Y = 3（下の区画）、ネームテーブル 1
+			name:          "when v is 0x2466, attribute is 0x27C1 bottom right and pattern is table 1",
+			addr:          []byte{0x24, 0x66},
+			patternTblIdx: 1,
+			tileIndex:     0x24,
+			wantAttr:      0x27C1,
+			wantShift:     6,
+			wantPatternL:  0x1242,
+		},
+		{
+			// fine Y は v の bit 12〜14（PPUADDR の1回目の bit 4〜5 が fine Y の bit 0〜1）
+			name:         "when fine Y is 3, pattern address has fine Y",
+			addr:         []byte{0x30, 0x00},
+			tileIndex:    0x01,
+			wantAttr:     0x23C0,
+			wantShift:    0,
+			wantPatternL: 0x0013,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := component.NewPPUInnerRegisters()
+			for _, d := range tt.addr {
+				r.UpdateByPPUAddr(d)
+			}
+
+			if got := r.GetAttributeAddress(); got != tt.wantAttr {
+				t.Errorf("wrong attribute address\ngot : %#v\nwant: %#v", got, tt.wantAttr)
+			}
+			if got := r.GetAttributeShift(); got != tt.wantShift {
+				t.Errorf("wrong attribute shift\ngot : %#v\nwant: %#v", got, tt.wantShift)
+			}
+			if got := r.GetTilePatternLowAddress(tt.patternTblIdx, tt.tileIndex); got != tt.wantPatternL {
+				t.Errorf("wrong pattern low address\ngot : %#v\nwant: %#v", got, tt.wantPatternL)
+			}
+			if got := r.GetTilePatternHighAddress(tt.patternTblIdx, tt.tileIndex); got != tt.wantPatternL|0x0008 {
+				t.Errorf("wrong pattern high address\ngot : %#v\nwant: %#v", got, tt.wantPatternL|0x0008)
 			}
 		})
 	}
@@ -119,27 +211,22 @@ func TestPPUCtrlUpdateAll(t *testing.T) {
 			wantByte: 0x08,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: ビット 2 を VRAM のインクリメント量と SpriteTileSelect の両方に使う。
-			// 実機のビット 2 はインクリメント量だけで、スプライトサイズ（8x16）はビット 5
-			name:     "when data is 0x04, VRAMAddressIncrementMode is 1 and SpriteTileSelect is true (known bug)",
+			name:     "when data is 0x04, VRAMAddressIncrementMode is 1",
 			data:     0x04,
-			want:     component.PPUCtrl{VRAMAddressIncrementMode: 1, SpriteTileSelect: true},
+			want:     component.PPUCtrl{VRAMAddressIncrementMode: 1},
 			wantByte: 0x04,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: ネームテーブル（ビット 0〜1）は NameTableIndex に入らない
-			// （ネームテーブルの選択は PPUInternalRegisters の t に入る）
-			name:     "when data is 0x03, NameTableIndex is not updated",
+			name:     "when data is 0x03, NameTableIndex is 3",
 			data:     0x03,
-			want:     component.PPUCtrl{},
-			wantByte: 0x00,
+			want:     component.PPUCtrl{NameTableIndex: 3},
+			wantByte: 0x03,
 		},
 		{
-			// 現状の振る舞い（実機と異なる）: ビット 5（スプライトサイズ）とビット 6 は保持しない
-			name:     "when data is 0x60, no fields are updated (known bug)",
+			name:     "when data is 0x60, SpriteSize and MasterSlave are 1",
 			data:     0x60,
-			want:     component.PPUCtrl{},
-			wantByte: 0x00,
+			want:     component.PPUCtrl{SpriteSize: 1, MasterSlave: 1},
+			wantByte: 0x60,
 		},
 	}
 
@@ -205,58 +292,6 @@ func TestPPUMaskUpdateAll(t *testing.T) {
 	}
 }
 
-func TestPPUScrollSet(t *testing.T) {
-	tests := []struct {
-		name        string
-		writes      []byte
-		wantVOffset byte
-		wantHOffset byte
-		wantByte    byte
-	}{
-		{
-			name:        "when write once, offsets are not updated and ToByte returns the 1st value",
-			writes:      []byte{0x12},
-			wantVOffset: 0x00,
-			wantHOffset: 0x00,
-			wantByte:    0x12,
-		},
-		{
-			// 1回目の値（実機では X スクロール）が vOffset、2回目の値（実機では Y スクロール）が hOffset に入る
-			name:        "when write twice, vOffset is the 1st value and hOffset is the 2nd value",
-			writes:      []byte{0x12, 0x34},
-			wantVOffset: 0x12,
-			wantHOffset: 0x34,
-			wantByte:    0x34,
-		},
-		{
-			name:        "when write 3 times, offsets keep the previous values",
-			writes:      []byte{0x12, 0x34, 0x56},
-			wantVOffset: 0x12,
-			wantHOffset: 0x34,
-			wantByte:    0x56,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := &component.PPUScroll{}
-			for _, d := range tt.writes {
-				s.Set(d)
-			}
-
-			if got := s.GetVOffset(); got != tt.wantVOffset {
-				t.Errorf("wrong vOffset\ngot : %#v\nwant: %#v", got, tt.wantVOffset)
-			}
-			if got := s.GetHOffset(); got != tt.wantHOffset {
-				t.Errorf("wrong hOffset\ngot : %#v\nwant: %#v", got, tt.wantHOffset)
-			}
-			if got := s.ToByte(); got != tt.wantByte {
-				t.Errorf("wrong byte\ngot : %#v\nwant: %#v", got, tt.wantByte)
-			}
-		})
-	}
-}
-
 func TestPPUStatusToByte(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -269,10 +304,19 @@ func TestPPUStatusToByte(t *testing.T) {
 			want:   0x00,
 		},
 		{
-			// 現状の振る舞い: スプライト0ヒット（ビット 6）とスプライトオーバーフロー（ビット 5）は未実装
 			name:   "when VBlank has started, return 0x80",
 			status: component.PPUStatus{VBlankHasStarted: true},
 			want:   0x80,
+		},
+		{
+			name:   "when sprite 0 hit, return 0x40",
+			status: component.PPUStatus{SpriteZeroHit: true},
+			want:   0x40,
+		},
+		{
+			name:   "when sprite overflow, return 0x20",
+			status: component.PPUStatus{SpriteOverflow: true},
+			want:   0x20,
 		},
 	}
 

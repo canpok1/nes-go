@@ -21,6 +21,7 @@ func TestParseINESHeader(t *testing.T) {
 			want: &INESHeader{
 				PRGROMSize: 0x02,
 				CHRROMSize: 0x01,
+				Mirroring:  MirroringVertical,
 			},
 			makeWantErr: func() error { return nil },
 		},
@@ -242,8 +243,8 @@ func makeINESROM(prgSize, chrSize uint8, flags []byte, bodySize int) []byte {
 }
 
 func TestParseROM(t *testing.T) {
-	// 現状の振る舞い（実機と異なる）: ヘッダは PRG / CHR のサイズだけを読む。flags6 以降（ミラーリング・マッパー番号・
-	// トレーナーの有無など）は読まずに捨て、CHR-ROM のサイズが 0（CHR-RAM）でもそのまま空の CHR-ROM にする
+	// ヘッダは PRG / CHR のサイズとミラーリング・マッパー番号を読む（トレーナーなどは読まない）。
+	// CHR-ROM のサイズが 0（CHR-RAM）なら空の CHR-ROM にする（CHR-RAM は Bus が用意する）
 	tests := []struct {
 		name       string
 		rom        []byte
@@ -266,16 +267,30 @@ func TestParseROM(t *testing.T) {
 			wantCHRLen: 0x2000,
 		},
 		{
-			name:       "when CHR is 0 (CHR-RAM), return empty CHR-ROM (known bug)",
+			name:       "when CHR is 0 (CHR-RAM), return empty CHR-ROM",
 			rom:        makeINESROM(1, 0, nil, 0x4000),
 			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 0},
 			wantPRGLen: 0x4000,
 			wantCHRLen: 0,
 		},
 		{
-			name:       "when flags6 has vertical mirroring and mapper 1, ignore them (known bug)",
+			name:       "when flags6 has vertical mirroring and mapper 1, return them",
 			rom:        makeINESROM(1, 1, []byte{0x11}, 0x4000+0x2000),
-			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1},
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1, Mirroring: MirroringVertical, MapperNo: 1},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0x2000,
+		},
+		{
+			name:       "when flags6 has four screen bit, return four screen",
+			rom:        makeINESROM(1, 1, []byte{0x09}, 0x4000+0x2000),
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1, Mirroring: MirroringFourScreen},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0x2000,
+		},
+		{
+			name:       "when flags7 has upper nibble of mapper number, return mapper 0x42",
+			rom:        makeINESROM(1, 1, []byte{0x20, 0x40}, 0x4000+0x2000),
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1, MapperNo: 0x42},
 			wantPRGLen: 0x4000,
 			wantCHRLen: 0x2000,
 		},
@@ -369,7 +384,7 @@ func TestFetchROMSize(t *testing.T) {
 		{
 			name:       "when rom is hello-world, return 32KB PRG-ROM and 8KB CHR-ROM",
 			romPath:    "../../test/roms/hello-world/hello-world.nes",
-			wantHeader: &INESHeader{PRGROMSize: 2, CHRROMSize: 1},
+			wantHeader: &INESHeader{PRGROMSize: 2, CHRROMSize: 1, Mirroring: MirroringVertical},
 			wantPRGLen: 0x8000,
 			wantCHRLen: 0x2000,
 		},

@@ -235,79 +235,6 @@ func (m *MockBus) EXPECT() *MockBusMockRecorder {
 	return m.recorder
 }
 
-// GetAttribute mocks base method.
-func (m *MockBus) GetAttribute(arg0 uint8, arg1 domain.NameTablePoint) (byte, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAttribute", arg0, arg1)
-	ret0, _ := ret[0].(byte)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetAttribute indicates an expected call of GetAttribute.
-func (mr *MockBusMockRecorder) GetAttribute(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAttribute", reflect.TypeOf((*MockBus)(nil).GetAttribute), arg0, arg1)
-}
-
-// GetPalette mocks base method.
-func (m *MockBus) GetPalette(arg0 uint8) *domain.Palette {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetPalette", arg0)
-	ret0, _ := ret[0].(*domain.Palette)
-	return ret0
-}
-
-// GetPalette indicates an expected call of GetPalette.
-func (mr *MockBusMockRecorder) GetPalette(arg0 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPalette", reflect.TypeOf((*MockBus)(nil).GetPalette), arg0)
-}
-
-// GetPaletteNo mocks base method.
-func (m *MockBus) GetPaletteNo(arg0 domain.NameTablePoint, arg1 byte) (uint8, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetPaletteNo", arg0, arg1)
-	ret0, _ := ret[0].(uint8)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetPaletteNo indicates an expected call of GetPaletteNo.
-func (mr *MockBusMockRecorder) GetPaletteNo(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPaletteNo", reflect.TypeOf((*MockBus)(nil).GetPaletteNo), arg0, arg1)
-}
-
-// GetTileNo mocks base method.
-func (m *MockBus) GetTileNo(arg0 uint8, arg1 domain.NameTablePoint) (uint8, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetTileNo", arg0, arg1)
-	ret0, _ := ret[0].(uint8)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetTileNo indicates an expected call of GetTileNo.
-func (mr *MockBusMockRecorder) GetTileNo(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTileNo", reflect.TypeOf((*MockBus)(nil).GetTileNo), arg0, arg1)
-}
-
-// GetTilePattern mocks base method.
-func (m *MockBus) GetTilePattern(arg0, arg1 uint8) *domain.TilePattern {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetTilePattern", arg0, arg1)
-	ret0, _ := ret[0].(*domain.TilePattern)
-	return ret0
-}
-
-// GetTilePattern indicates an expected call of GetTilePattern.
-func (mr *MockBusMockRecorder) GetTilePattern(arg0, arg1 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTilePattern", reflect.TypeOf((*MockBus)(nil).GetTilePattern), arg0, arg1)
-}
-
 // ReadByCPU mocks base method.
 func (m *MockBus) ReadByCPU(arg0 domain.Address) (byte, error) {
 	m.ctrl.T.Helper()
@@ -375,6 +302,20 @@ func (m *MockBus) Setup(arg0 *domain.ROM, arg1 domain.PPU, arg2 domain.CPU, arg3
 func (mr *MockBusMockRecorder) Setup(arg0, arg1, arg2, arg3, arg4, arg5 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Setup", reflect.TypeOf((*MockBus)(nil).Setup), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
+// TakeStallCycles mocks base method.
+func (m *MockBus) TakeStallCycles() int {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TakeStallCycles")
+	ret0, _ := ret[0].(int)
+	return ret0
+}
+
+// TakeStallCycles indicates an expected call of TakeStallCycles.
+func (mr *MockBusMockRecorder) TakeStallCycles() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TakeStallCycles", reflect.TypeOf((*MockBus)(nil).TakeStallCycles))
 }
 
 // WriteByCPU mocks base method.

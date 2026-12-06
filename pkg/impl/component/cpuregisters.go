@@ -78,9 +78,11 @@ func (r *CPURegisters) IncrementPC() {
 
 // UpdatePC ...
 func (r *CPURegisters) UpdatePC(pc uint16) {
-	old := r.PC
+	// 毎命令呼ばれるので、Trace のログを出さないときは引数を作らない
+	if log.IsEnabled(log.LevelTrace) {
+		log.Trace("CPU.update[PC] %#v => %#v", r.PC, pc)
+	}
 	r.PC = pc
-	log.Trace("CPU.update[PC] %#v => %#v", old, r.PC)
 }
 
 // CPUStatusRegister ...
