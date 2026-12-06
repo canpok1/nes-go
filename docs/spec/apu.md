@@ -86,7 +86,7 @@ MI-- ----
 
 - フレーム割り込みフラグが立っていて I フラグが 0 なら、CPU に IRQ が出続ける（IRQ はレベルで受けるため。[cpu.md](./cpu.md#割り込み)）。`$4015` を読むか `$4017` の I を 1 にするまで下りない
 - 電源投入時の `$4017` は 0（4 ステップ、割り込み許可）。ゲームはたいてい起動時に `$4017` へ `$40` を書いて割り込みを止める
-- `$4017` を書くとステップの位置がリセットされる。リセットが効くのは、書き込みが APU サイクルの途中なら 3 CPU サイクル後、APU サイクルの間なら 4 CPU サイクル後。M = 1 で書いたときは、リセットと同時に長さカウンタ・スイープ・エンベロープ・線形カウンタを1回駆動する
+- `$4017` を書くとステップの位置がリセットされる。リセットが効くのは、書き込みが APU サイクルの途中なら 3 CPU サイクル後、APU サイクルの間なら 4 CPU サイクル後（Wiki の表現）。DMA のページの言い方では、APU サイクルの前半の CPU サイクルが get、後半が put で、AccuracyCoin のソースのコメントによれば **put サイクルで書くと 3、get サイクルで書くと 4**。M = 1 で書いたときは、リセットと同時に長さカウンタ・スイープ・エンベロープ・線形カウンタを1回駆動する
 - ステップの CPU サイクル（NTSC）は次のとおり。Wiki の表は APU サイクル（CPU 2 サイクル）と PUT / GET の半サイクルで書かれており、CPU サイクルに直すとこの表になる。数えはじめ（0）はシーケンスの頭、または `$4017` の書き込みが効いたサイクル
 
 | CPU サイクル | 4 ステップ | 5 ステップ |
@@ -102,7 +102,7 @@ MI-- ----
 
 - 四分フレームはエンベロープと三角波の線形カウンタ、半フレームは長さカウンタとスイープを駆動する
 
-出典: [APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)、[APU#Frame Counter ($4017)](https://www.nesdev.org/wiki/APU#Frame_Counter_($4017))
+出典: [APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)、[APU#Frame Counter ($4017)](https://www.nesdev.org/wiki/APU#Frame_Counter_($4017))。get / put と 3 / 4 の対応は Wiki には書かれておらず、AccuracyCoin（`test/roms/accuracycoin/`、上流のソースのコメント）による。この対応で AccuracyCoin の Frame Counter 4-step・5-step が通る
 
 ## 長さカウンタ
 

@@ -58,7 +58,7 @@ func TestAPUReadStatus(t *testing.T) {
 		},
 		{
 			// 番号 0x03 は 2。半フレーム（4 ステップのモードで 14,913・29,829 サイクル目）で1ずつ減って 0 になる。
-			// サイクル 0 からの STA $4017 は書き込みが奇数サイクル（頭から 3 サイクル後）になるので、4 サイクル後に効く
+			// サイクル 0 からの STA $4017 は書き込みが奇数（put）サイクル（頭から 3 サイクル後）になるので、3 サイクル後に効く
 			name: "when length counter is 2 and clocked twice by half frames, return 0x00",
 			writes: []apuWrite{
 				{0x4017, 0x40},
@@ -91,9 +91,8 @@ func TestAPUReadStatus(t *testing.T) {
 			want:   0x01,
 		},
 		{
-			// 命令の頭が奇数サイクルなら書き込みは偶数サイクルになり、3 サイクル後に効く。2回目の半フレームは 3 + 29,829 サイクル目
-			name:         "when write 0x4017 at odd cycle, length counter is clocked twice after 3 + 29829 cycles",
-			cyclesBefore: 1,
+			// 命令の頭が偶数サイクルなら書き込みは奇数（put）サイクルになり、3 サイクル後に効く。2回目の半フレームは 3 + 29,829 サイクル目
+			name: "when write 0x4017 at put cycle, length counter is clocked twice after 3 + 29829 cycles",
 			writes: []apuWrite{
 				{0x4017, 0x40},
 				{0x4015, 0x01},
@@ -103,8 +102,9 @@ func TestAPUReadStatus(t *testing.T) {
 			want:   0x00,
 		},
 		{
-			// 命令の頭が偶数サイクルなら 4 サイクル後に効くので、3 + 29,829 サイクル目では2回目の半フレームがまだ来ていない
-			name: "when write 0x4017 at even cycle, length counter is clocked once after 3 + 29829 cycles",
+			// 命令の頭が奇数サイクルなら書き込みは偶数（get）サイクルになり、4 サイクル後に効くので、3 + 29,829 サイクル目では2回目の半フレームがまだ来ていない
+			name:         "when write 0x4017 at get cycle, length counter is clocked once after 3 + 29829 cycles",
+			cyclesBefore: 1,
 			writes: []apuWrite{
 				{0x4017, 0x40},
 				{0x4015, 0x01},
@@ -894,6 +894,29 @@ func TestAPUDMCSound(t *testing.T) {
 			last := sink.samples[len(sink.samples)-1]
 			if got := last > first; got != tt.wantUp {
 				t.Errorf("wrong direction\ngot : first %v, last %v\nwant: rises = %v", first, last, tt.wantUp)
+			}
+		})
+	}
+}
+
+func TestAPUCPUCycles(t *testing.T) {
+	tests := []struct {
+		name string
+		runs []int // Run に渡す CPU サイクル数
+		want uint64
+	}{
+		{name: "when power on, return 0", want: 0},
+		{name: "when run several times, return total cycles", runs: []int{7, 2, 513}, want: 522},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := NewAPU()
+			for _, c := range tt.runs {
+				a.Run(c)
+			}
+			if got := a.CPUCycles(); got != tt.want {
+				t.Errorf("wrong cycles\ngot : %v\nwant: %v", got, tt.want)
 			}
 		})
 	}
