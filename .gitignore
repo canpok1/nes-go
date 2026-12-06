@@ -22,3 +22,6 @@ test/roms/
 
 # Execute binary, built with `go build`
 main
+
+# GoReleaser output
+dist/

@@ -1,10 +1,31 @@
 # nes-go
 
+## macOS で動かす（ビルド済みバイナリ）
+
+[Releases](https://github.com/canpok1/nes-go/releases) から `nes-go_<version>_macos_universal.tar.gz` をダウンロードして展開します（Apple Silicon / Intel 共通）。
+署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
+
+```
+xattr -d com.apple.quarantine ./nes-go
+./nes-go <ROMファイルのパス>
+```
+
+PR のビルド結果は、Actions の実行結果ページの Artifacts（`nes-go-macos`）からも取得できます。
+
+## リリース手順
+
+`v*` 形式のタグを push すると、GitHub Actions（macOS ランナー）上で GoReleaser が動き、GitHub Release にバイナリが登録されます。
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
 ## よく使いそうなコマンド
 
 ```
 # 実行
-go run cmd/sample/main.go ./...
+go run ./cmd/nes-go <ROMファイルのパス>
 
 # テスト
 go test ./...
