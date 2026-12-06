@@ -3,6 +3,7 @@ paths:
   - "pkg/frontend/pad*.go"
   - "pkg/domain/pad*.go"
   - "pkg/headless/script*.go"
+  - "test/roms/input-test/*.s"
 ---
 
 # コントローラを触るときに読む仕様

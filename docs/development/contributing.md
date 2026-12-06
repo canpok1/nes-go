@@ -42,7 +42,7 @@ make check-mock  # モックを作り直して差分が出たら失敗
 make check-tidy  # go mod tidy で差分が出たら失敗
 make test        # make test-core のあと go test ./...
 make test-core   # エミュレータ本体（pkg/frontend と cmd 以外）だけを cgo なしでテスト（GL / X11 が無くても動く）
-make roms        # 自作のテスト ROM をソースからビルド（cc65 が要る。brew install cc65 / apt install cc65）
+make roms        # 自作のテスト ROM をソースからビルド。.s を変えたら実行して .nes もコミットする（cc65 が要る。brew install cc65 / apt install cc65）
 make check-roms  # 自作のテスト ROM を作り直して差分が出たら失敗
 
 # 特定のテストだけ

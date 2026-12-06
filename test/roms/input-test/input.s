@@ -48,6 +48,8 @@ reset:
     inx                         ; X = 0
     stx PPUCTRL
     stx PPUMASK
+    lda #$40
+    sta $4017                   ; APU のフレームカウンタ IRQ を止める
 
     bit PPUSTATUS
 @vblank1:
@@ -100,6 +102,12 @@ reset:
     bne @nametable
 
     jsr draw_boxes
+
+    ; VBlank に入ってから描画を有効にする（v を戻してから表示を始めるため）
+    bit PPUSTATUS
+@vblank3:
+    bit PPUSTATUS
+    bpl @vblank3
 
     lda #$00
     sta PPUSCROLL

@@ -8,7 +8,8 @@
 
 * input-test
     * コントローラ1の 8 ボタンを NMI ごとに読み、RAM（`$0010`〜`$0012`）と画面に出す自作 ROM
-    * ソースは `test/roms/input-test/input.s`。ビルド方法は同じディレクトリの README
+    * このリポジトリ用に書いた自作 ROM なので、配布条件の問題は無い
+    * ソースは `test/roms/input-test/input.s`。ビルドには cc65 が要る（手順は同じディレクトリの README）
 
 その他のROMは、asmファイルからコンパイルすること
 
