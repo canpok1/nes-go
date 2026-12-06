@@ -970,6 +970,29 @@ func TestBusOAMDMAStallCycles(t *testing.T) {
 	}
 }
 
+func TestBusAddStallCycles(t *testing.T) {
+	tests := []struct {
+		name string
+		adds []int // AddStallCycles に渡す値（DMC の DMA）
+		want int
+	}{
+		{name: "when stall cycles are added, take returns them", adds: []int{4}, want: 4},
+		{name: "when stall cycles are added twice, take returns the sum", adds: []int{3, 4}, want: 7},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, _ := newTestBus(0x4000, nil, nil, nil, nil)
+			for _, c := range tt.adds {
+				b.AddStallCycles(c)
+			}
+			if got := b.TakeStallCycles(); got != tt.want {
+				t.Errorf("wrong stall cycles\ngot : %v\nwant: %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBusSendNMI(t *testing.T) {
 	tests := []struct {
 		name   string

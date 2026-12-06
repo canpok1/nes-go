@@ -395,6 +395,18 @@ func (m *MockBus) EXPECT() *MockBusMockRecorder {
 	return m.recorder
 }
 
+// AddStallCycles mocks base method.
+func (m *MockBus) AddStallCycles(cycles int) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "AddStallCycles", cycles)
+}
+
+// AddStallCycles indicates an expected call of AddStallCycles.
+func (mr *MockBusMockRecorder) AddStallCycles(cycles any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddStallCycles", reflect.TypeOf((*MockBus)(nil).AddStallCycles), cycles)
+}
+
 // ReadByCPU mocks base method.
 func (m *MockBus) ReadByCPU(arg0 domain.Address) (byte, error) {
 	m.ctrl.T.Helper()

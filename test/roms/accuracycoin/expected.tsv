@@ -82,7 +82,7 @@ $0414	UnofficialOps_Immediates	$8B ANE #Immediate	PASS
 $0415	UnofficialOps_Immediates	$AB LXA #Immediate	PASS
 $0416	UnofficialOps_Immediates	$CB AXS #Immediate	PASS
 $0417	UnofficialOps_Immediates	$EB SBC #Immediate	PASS
-$0461	CPUInterrupts	Interrupt flag latency	FAIL(1)
+$0461	CPUInterrupts	Interrupt flag latency	FAIL(2)
 $0462	CPUInterrupts	NMI Overlap BRK	FAIL(2)
 $0463	CPUInterrupts	NMI Overlap IRQ	FAIL(1)
 $046C	DMATests	DMA + Open Bus	FAIL(1)
@@ -100,7 +100,7 @@ $0466	APUTiming	Length Table	PASS
 $0467	APUTiming	Frame Counter IRQ	FAIL(6)
 $0468	APUTiming	Frame Counter 4-step	FAIL(4)
 $0469	APUTiming	Frame Counter 5-step	FAIL(4)
-$046A	APUTiming	Delta Modulation Channel	FAIL(1)
+$046A	APUTiming	Delta Modulation Channel	FAIL(19)
 $045C	APUTiming	APU Register Activation	FAIL(1)
 $045F	APUTiming	Controller Strobing	FAIL(3)
 $047A	APUTiming	Controller Clocking	FAIL(6)

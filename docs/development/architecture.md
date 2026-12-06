@@ -13,10 +13,10 @@ pkg/domain/           NES 全体のループ（NES 構造体）、interface 定�
 pkg/impl/             domain の interface の実装
   bus.go              CPU / PPU から見たメモリマップ
   cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
-  apu.go              APU（矩形波・三角波・ノイズ・フレームカウンタ・長さカウンタ・$4015 / $4017、音のサンプルの生成）
+  apu.go              APU（矩形波・三角波・ノイズ・DMC・フレームカウンタ・長さカウンタ・$4015 / $4017、音のサンプルの生成）
   ppu2.go             PPU（ドット単位）
 pkg/impl/component/   CPU / PPU / APU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、
-                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・三角波・ノイズ・ミキサー・48 kHz への間引き）
+                      BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・三角波・ノイズ・DMC・ミキサー・48 kHz への間引き）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
 pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが使う）
   renderer.go         ebiten による描画（domain.Renderer の実装）
@@ -76,7 +76,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`APU`・`Renderer`・`Pad`・`AudioSink`（`ENABLE_AUDIO` のとき）を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
 3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る
-4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）。OAMDMA で CPU が止まるサイクル（513）は、Bus が数えて `Bus.TakeStallCycles` で CPU の命令のサイクル数に足す
+4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）。OAMDMA で CPU が止まるサイクル（513）と DMC の DMA のサイクル（APU が `Bus.AddStallCycles` で伝える）は、Bus が数えて `Bus.TakeStallCycles` で CPU の命令のサイクル数に足す
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
 7. APU も `Run1Cycle` で前の命令のサイクル数だけ進む（`APU.Run`）。`$4000`〜`$4013`・`$4015`・`$4017` の書き込みと `$4015` の読み出しは Bus が APU へ渡す。フレーム割り込みは APU → `Bus.SendIRQ` → `CPU.ReceiveIRQ` で伝わり、CPU は IRQ 線が立っていて I = 0 なら命令の終わりで割り込む（レベルで受ける）

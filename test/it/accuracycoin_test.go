@@ -17,8 +17,9 @@ import (
 const (
 	ACCURACYCOIN_ROM_PATH      = "../roms/accuracycoin/AccuracyCoin.nes"
 	ACCURACYCOIN_EXPECTED_PATH = "../roms/accuracycoin/expected.tsv"
-	// メニューが出てから START を押すと全項目を順に実行し、約 2,900 フレームで結果の表が出る。余裕を見て 3,100 フレーム動かす
-	ACCURACYCOIN_SCRIPT = "120 -\n5 START\n2975 -\n"
+	// メニューが出てから START を押すと全項目を順に実行し、約 3,600 フレームで結果の表が出る（DMC が鳴るようになり、
+	// DMC の項目がサンプルの再生を待つぶん延びた）。余裕を見て 4,000 フレーム動かす
+	ACCURACYCOIN_SCRIPT = "120 -\n5 START\n3875 -\n"
 	// 結果の表を出すときに、AccuracyCoin が実行した項目の数を数える RAM（PostAllTestTally）
 	ACCURACYCOIN_TALLY_ADDR = 0x0037
 )
