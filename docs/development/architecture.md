@@ -18,9 +18,10 @@ pkg/impl/             domain の interface の実装
 pkg/impl/component/   CPU / PPU / APU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、
                       BG / スプライトの制御（BG のシフトレジスタ、OAM を含む）、APU のフレームカウンタ・長さカウンタ・エンベロープ・矩形波・ミキサー・48 kHz への間引き）
 pkg/impl/instruction/ CPU 命令。1命令1ファイル
-pkg/frontend/         描画・入力。ebiten を使う（cmd だけが使う）
+pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが使う）
   renderer.go         ebiten による描画（domain.Renderer の実装）
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
+  audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
 pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink。ebiten を使わない
                       （cmd/nes-headless とテストが使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
@@ -67,15 +68,15 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/domain` | 複数の実装から使う型と定数（`Address`、`Mnemonic`、`AddressingMode`、`OpcodeProps`、`Screen`、`Palette` など）、interface（`CPU`・`PPU`・`APU`・`Bus`・`Renderer`・`Pad`・`AudioSink`）、ハードウェアに依存しないロジック（iNES ヘッダ解析、座標変換） |
 | `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2`・`NewAPU` のように **domain の interface 型を返す** |
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
-| `pkg/frontend` | 描画・入力など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`）。コンストラクタは domain の interface 型を返す |
+| `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
 | `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）と入力スクリプトの解析。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー
 
-1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`APU`・`Renderer`・`Pad` を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
+1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`APU`・`Renderer`・`Pad`・`AudioSink`（`ENABLE_AUDIO` のとき）を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
-3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。`Renderer.Render` は次のフレームの時刻まで待ってエミュレータを実機の速さ（約 60.1fps）に合わせてから、受け取ったフレームを保持する。ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer は待たないので、`cmd/nes-headless` は全速で走る
+3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。エミュレータの速さは、音を鳴らすときは `frontend.AudioPlayer` が合わせる（APU が渡したサンプルがリングバッファの上限を超えると `AudioSink.Write` が再生の進みを待つ）。音を鳴らさないとき（`ENABLE_AUDIO = false`、またはオーディオを開けなかったとき）は、`Renderer.Render` が次のフレームの時刻まで待って実機の速さ（約 60.1fps）に合わせる。`Renderer.Render` は受け取ったフレームを保持する。ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）。`pkg/headless` の Renderer と `WAVSink` は待たないので、`cmd/nes-headless` は全速で走る
 4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）。OAMDMA で CPU が止まるサイクル（513）は、Bus が数えて `Bus.TakeStallCycles` で CPU の命令のサイクル数に足す
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
