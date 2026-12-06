@@ -144,6 +144,55 @@ func TestCPUInterrupts(t *testing.T) {
 	}
 }
 
+func TestCPUIRQIsLevelTriggered(t *testing.T) {
+	tests := []struct {
+		name   string
+		active bool // 1回目の割り込みのあと IRQ 線を立てたままにするか
+		wantPC uint16
+	}{
+		{
+			// IRQ はレベルで受けるので、線が立ったままなら I を 0 に戻したあと再び割り込む
+			name:   "when IRQ stays active, interrupt again after I flag is cleared",
+			active: true,
+			wantPC: 0xFFFE,
+		},
+		{
+			// 線が下りていれば、I を 0 に戻しても割り込まずに 0xFFFE の命令（0xFE = INC abs,X、3バイト）を実行する。
+			// PC は 0xFFFF を越えて 0x0001 になる
+			name:   "when IRQ becomes inactive, not interrupt again",
+			active: false,
+			wantPC: 0x0001,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, _ := newTestCPU(t)
+			c.registers.P.UpdateAll(0x00)
+			c.ReceiveIRQ(true)
+			if _, err := c.Run(); err != nil {
+				t.Fatalf("failed to run\nerr: %v", err)
+			}
+
+			// 割り込みハンドラが RTI などで I を 0 に戻した状態を作る
+			c.registers.P.UpdateI(false)
+			c.ReceiveIRQ(tt.active)
+			sp := c.registers.S
+			if _, err := c.Run(); err != nil {
+				t.Fatalf("failed to run\nerr: %v", err)
+			}
+
+			if c.registers.PC != tt.wantPC {
+				t.Errorf("wrong PC\ngot : %#v\nwant: %#v", c.registers.PC, tt.wantPC)
+			}
+			wantPushed := tt.active
+			if gotPushed := c.registers.S != sp; gotPushed != wantPushed {
+				t.Errorf("wrong pushed\ngot : %v\nwant: %v", gotPushed, wantPushed)
+			}
+		})
+	}
+}
+
 func TestCPUBRKReturnAddress(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -16,10 +16,11 @@ type apuWrite struct {
 
 func TestAPUReadStatus(t *testing.T) {
 	tests := []struct {
-		name   string
-		writes []apuWrite
-		cycles int // 書き込みのあと進める CPU サイクル数
-		want   byte
+		name         string
+		cyclesBefore int // 書き込みの前に進める CPU サイクル数
+		writes       []apuWrite
+		cycles       int // 書き込みのあと進める CPU サイクル数
+		want         byte
 	}{
 		{
 			name: "when power on, return 0x00",
@@ -54,14 +55,15 @@ func TestAPUReadStatus(t *testing.T) {
 			want: 0x00,
 		},
 		{
-			// 番号 0x03 は 2。半フレーム（4 ステップのモードで 14,913・29,829 サイクル目）で1ずつ減って 0 になる
+			// 番号 0x03 は 2。半フレーム（4 ステップのモードで 14,913・29,829 サイクル目）で1ずつ減って 0 になる。
+			// サイクル 0 からの STA $4017 は書き込みが奇数サイクル（頭から 3 サイクル後）になるので、4 サイクル後に効く
 			name: "when length counter is 2 and clocked twice by half frames, return 0x00",
 			writes: []apuWrite{
 				{0x4017, 0x40},
 				{0x4015, 0x01},
 				{0x4003, 0x03 << 3},
 			},
-			cycles: 3 + 29829,
+			cycles: 4 + 29829,
 			want:   0x00,
 		},
 		{
@@ -71,7 +73,7 @@ func TestAPUReadStatus(t *testing.T) {
 				{0x4015, 0x01},
 				{0x4003, 0x03 << 3},
 			},
-			cycles: 3 + 14913,
+			cycles: 4 + 14913,
 			want:   0x01,
 		},
 		{
@@ -83,8 +85,55 @@ func TestAPUReadStatus(t *testing.T) {
 				{0x4000, 0x20},
 				{0x4003, 0x03 << 3},
 			},
+			cycles: 4 + 29829,
+			want:   0x01,
+		},
+		{
+			// 命令の頭が奇数サイクルなら書き込みは偶数サイクルになり、3 サイクル後に効く。2回目の半フレームは 3 + 29,829 サイクル目
+			name:         "when write 0x4017 at odd cycle, length counter is clocked twice after 3 + 29829 cycles",
+			cyclesBefore: 1,
+			writes: []apuWrite{
+				{0x4017, 0x40},
+				{0x4015, 0x01},
+				{0x4003, 0x03 << 3},
+			},
+			cycles: 3 + 29829,
+			want:   0x00,
+		},
+		{
+			// 命令の頭が偶数サイクルなら 4 サイクル後に効くので、3 + 29,829 サイクル目では2回目の半フレームがまだ来ていない
+			name: "when write 0x4017 at even cycle, length counter is clocked once after 3 + 29829 cycles",
+			writes: []apuWrite{
+				{0x4017, 0x40},
+				{0x4015, 0x01},
+				{0x4003, 0x03 << 3},
+			},
 			cycles: 3 + 29829,
 			want:   0x01,
+		},
+		{
+			// 矩形波 2 の停止フラグは $4004 の bit 5
+			name: "when pulse 2 length counter is halted by 0x4004 bit 5, return 0x02 after half frames",
+			writes: []apuWrite{
+				{0x4017, 0x40},
+				{0x4015, 0x02},
+				{0x4004, 0x20},
+				{0x4007, 0x03 << 3},
+			},
+			cycles: 4 + 29829,
+			want:   0x02,
+		},
+		{
+			// ノイズの停止フラグは $400C の bit 5
+			name: "when noise length counter is halted by 0x400C bit 5, return 0x08 after half frames",
+			writes: []apuWrite{
+				{0x4017, 0x40},
+				{0x4015, 0x08},
+				{0x400C, 0x20},
+				{0x400F, 0x03 << 3},
+			},
+			cycles: 4 + 29829,
+			want:   0x08,
 		},
 		{
 			// 三角波の停止フラグは $4008 の bit 7
@@ -95,7 +144,7 @@ func TestAPUReadStatus(t *testing.T) {
 				{0x4008, 0x80},
 				{0x400B, 0x03 << 3},
 			},
-			cycles: 3 + 29829,
+			cycles: 4 + 29829,
 			want:   0x04,
 		},
 		{
@@ -114,6 +163,7 @@ func TestAPUReadStatus(t *testing.T) {
 
 			a := NewAPU()
 			a.SetBus(mBus)
+			a.Run(tt.cyclesBefore)
 			for _, w := range tt.writes {
 				a.WriteRegister(w.addr, w.data)
 			}
@@ -176,6 +226,16 @@ func TestAPUFrameIRQ(t *testing.T) {
 				)
 				a.Run(29828)
 				a.WriteRegister(0x4017, 0x40)
+			},
+		},
+		{
+			// Bus をつなぐ前に立った IRQ は、つないだときに伝える
+			name: "when frame IRQ flag is set before SetBus, send IRQ on SetBus",
+			operate: func(a domain.APU, mBus *mock_domain.MockBus) {
+				a.SetBus(nil)
+				a.Run(29828)
+				mBus.EXPECT().SendIRQ(true).Times(1)
+				a.SetBus(mBus)
 			},
 		},
 		{

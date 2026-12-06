@@ -36,9 +36,12 @@ func NewAPU() domain.APU {
 	return a
 }
 
-// SetBus ...
+// SetBus ... つないだ時点で IRQ が立っていれば、その状態を CPU へ伝える
 func (a *APU) SetBus(b domain.Bus) {
 	a.bus = b
+	if a.irqActive && a.bus != nil {
+		a.bus.SendIRQ(true)
+	}
 }
 
 // WriteRegister ... $4000〜$4013・$4015・$4017 の書き込み
@@ -66,8 +69,9 @@ func (a *APU) WriteRegister(addr domain.Address, data byte) {
 		}
 		// DMC は未実装なので、DMC の割り込みフラグを下ろす処理も無い
 	case 0x4017:
-		// 書き込みは命令の頭のサイクルで起きたものとして扱う（APU は命令単位で進むため）
-		a.frameCounter.Write(data, a.cycles%2 == 1)
+		// APU は命令単位で進むので、いまの a.cycles は書き込んだ命令の頭のサイクル。
+		// 遅れの奇偶は、いちばん使われる STA $4017（abs、4 サイクル目に書く）を想定して、頭から 3 サイクル後で決める
+		a.frameCounter.Write(data, (a.cycles+3)%2 == 1)
 		a.updateIRQ()
 	}
 }

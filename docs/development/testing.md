@@ -7,7 +7,7 @@
 | 種類 | 置き場所 | 例 |
 |---|---|---|
 | 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `pkg/domain/rom_test.go`、`pkg/impl/component/cpuregisters_test.go` |
-| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/stage_clear_test.go`（市販 ROM で最初のステージをクリアできるか。ROM を渡したときだけ動く） |
+| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/stage_clear_test.go`（市販 ROM で最初のステージをクリアできるか。ROM を渡したときだけ動く） |
 
 テストのパッケージ名は2通りある。
 
@@ -65,7 +65,7 @@ func TestCPUStatusRegisterUpdateN(t *testing.T) {
 
 - `go.uber.org/mock` v0.6.0 を使っている（`go.mod`）。開発が止まった `github.com/golang/mock` の後継で、golangci-lint の depguard で旧版の import を禁止している
 - モックは `pkg/mock_domain/` にあり、MockGen で `pkg/domain` の interface から生成したもの。手で編集しない
-- `test/it/cpu_test.go`（`Renderer` と `Pad`）と `pkg/impl/bus_test.go`（`PPU` と `Pad`）で使っている
+- `test/it/cpu_test.go`（`Renderer` と `Pad`）、`pkg/impl/bus_test.go`（`PPU` と `Pad`）、`pkg/impl/apu_test.go`（`Bus`）、`test/it/nes_test.go`（`CPU`・`PPU`・`APU`）で使っている
 - `gomock.NewController(t)` に `*testing.T` を渡すと、テストの終わりに期待した呼び出しを自動で確かめる（`ctrl.Finish()` は要らない）
 
 ```go
