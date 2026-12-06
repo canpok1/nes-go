@@ -247,6 +247,20 @@ func (m *MockAPU) EXPECT() *MockAPUMockRecorder {
 	return m.recorder
 }
 
+// CPUCycles mocks base method.
+func (m *MockAPU) CPUCycles() uint64 {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CPUCycles")
+	ret0, _ := ret[0].(uint64)
+	return ret0
+}
+
+// CPUCycles indicates an expected call of CPUCycles.
+func (mr *MockAPUMockRecorder) CPUCycles() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CPUCycles", reflect.TypeOf((*MockAPU)(nil).CPUCycles))
+}
+
 // FlushAudio mocks base method.
 func (m *MockAPU) FlushAudio() {
 	m.ctrl.T.Helper()

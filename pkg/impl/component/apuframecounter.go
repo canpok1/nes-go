@@ -36,16 +36,16 @@ func NewAPUFrameCounter() *APUFrameCounter {
 }
 
 // Write ... $4017 の書き込み。I は書いた時点で効き、I = 1 なら割り込みフラグも下りる。
-// モードとステップの位置のリセットは、書き込みが APU サイクルの途中なら 3、APU サイクルの間なら 4 CPU サイクル後に効く。
-// oddCycle は書き込んだ CPU サイクルが奇数か（APU サイクルの間にあたる）
-func (f *APUFrameCounter) Write(data byte, oddCycle bool) {
+// モードとステップの位置のリセットは、put サイクルで書いたら 3、get サイクルで書いたら 4 CPU サイクル後に効く。
+// getCycle は書き込んだ CPU サイクルが get サイクル（APU サイクルの前半）か
+func (f *APUFrameCounter) Write(data byte, getCycle bool) {
 	f.irqInhibit = (data & 0x40) == 0x40
 	if f.irqInhibit {
 		f.irqFlag = false
 	}
 
 	f.writeValue = data
-	if oddCycle {
+	if getCycle {
 		f.writeDelay = 4
 	} else {
 		f.writeDelay = 3

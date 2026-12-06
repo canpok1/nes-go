@@ -941,23 +941,36 @@ func TestBusSetupCHRRAMAndMirroring(t *testing.T) {
 }
 
 func TestBusOAMDMAStallCycles(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mPPU := mock_domain.NewMockPPU(ctrl)
-	mPPU.EXPECT().WriteRegisters(domain.Address(0x4014), byte(0x02)).Return(nil)
-	b, _ := newTestBus(0x4000, mPPU, nil, nil, nil)
-
 	tests := []struct {
-		name  string
-		write bool
-		want  int
+		name      string
+		apuCycles int  // 書き込む命令の頭までに進めた CPU サイクル数
+		write     bool // OAMDMA に書くか
+		want      int
 	}{
 		{name: "when OAMDMA is not written, stall cycles is 0", write: false, want: 0},
-		{name: "when write OAMDMA, stall cycles is 513", write: true, want: 513},
-		{name: "when stall cycles is taken, it becomes 0", write: false, want: 0},
+		{
+			// 命令の頭が 0 なら、書き込みは 3、止まるのは 4（偶数 = get）サイクル目。読み出しを get にそろえる 1 サイクルが入る
+			name:  "when CPU halts on get cycle, stall cycles is 514",
+			write: true,
+			want:  514,
+		},
+		{
+			// 命令の頭が 1 なら、止まるのは 5（奇数 = put）サイクル目。次の get からすぐ読める
+			name:      "when CPU halts on put cycle, stall cycles is 513",
+			apuCycles: 1,
+			write:     true,
+			want:      513,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mPPU := mock_domain.NewMockPPU(ctrl)
+			mPPU.EXPECT().WriteRegisters(domain.Address(0x4014), byte(0x02)).Return(nil).AnyTimes()
+			b, _ := newTestBus(0x4000, mPPU, nil, nil, nil)
+			b.apu.Run(tt.apuCycles)
+
 			if tt.write {
 				if err := b.WriteByCPU(0x4014, 0x02); err != nil {
 					t.Fatalf("failed to write\nerr: %v", err)
@@ -965,6 +978,9 @@ func TestBusOAMDMAStallCycles(t *testing.T) {
 			}
 			if got := b.TakeStallCycles(); got != tt.want {
 				t.Errorf("wrong stall cycles\ngot : %v\nwant: %v", got, tt.want)
+			}
+			if got := b.TakeStallCycles(); got != 0 {
+				t.Errorf("wrong stall cycles after take\ngot : %v\nwant: 0", got)
 			}
 		})
 	}

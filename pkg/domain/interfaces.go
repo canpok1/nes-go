@@ -28,6 +28,7 @@ type APU interface {
 	Run(cpuCycles int)
 	SetAudioSink(AudioSink)
 	FlushAudio()
+	CPUCycles() uint64
 }
 
 // AudioSink ... APU が作った音のサンプル（モノラル、およそ -1.0〜1.0）を受け取る

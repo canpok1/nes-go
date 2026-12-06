@@ -38,7 +38,7 @@ func TestAPUFrameCounter(t *testing.T) {
 	tests := []struct {
 		name   string
 		write  *byte // 進める前に $4017 へ書く値。nil なら書かない（電源投入時の状態）
-		odd    bool  // 奇数サイクルで書いたか
+		get    bool  // get サイクルで書いたか
 		cycles int
 		want   frameEvents
 	}{
@@ -63,10 +63,10 @@ func TestAPUFrameCounter(t *testing.T) {
 			},
 		},
 		{
-			// 奇数サイクルで書いたときは 4 サイクル後に効く
-			name:   "when write 0x40 at odd cycle, reset steps 4 cycles later",
+			// get サイクルで書いたときは 4 サイクル後に効く
+			name:   "when write 0x40 at get cycle, reset steps 4 cycles later",
 			write:  ptr(0x40),
-			odd:    true,
+			get:    true,
 			cycles: 4 + 14913,
 			want: frameEvents{
 				quarter: []int{4 + 7457, 4 + 14913},
@@ -89,7 +89,7 @@ func TestAPUFrameCounter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := component.NewAPUFrameCounter()
 			if tt.write != nil {
-				f.Write(*tt.write, tt.odd)
+				f.Write(*tt.write, tt.get)
 			}
 			got := runFrameCounter(f, tt.cycles)
 			if !reflect.DeepEqual(got, tt.want) {
