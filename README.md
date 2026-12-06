@@ -2,22 +2,39 @@
 
 Go で書かれた NES（ファミコン）エミュレータ。開発ルールは [docs/development/](docs/development/) を参照してください。
 
-## macOS で動かす（ビルド済みバイナリ）
+## ビルド済みバイナリで動かす
 
-[Releases](https://github.com/canpok1/nes-go/releases) から `nes-go_<version>_macos_x86_64.tar.gz` をダウンロードして展開します。
-Intel 向けのバイナリですが、Apple Silicon の Mac でも Rosetta 2 で動きます（初回起動時に Rosetta のインストールを求められることがあります）。
-署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
+[Releases](https://github.com/canpok1/nes-go/releases) から環境に合うファイルをダウンロードして展開します。
+
+| 環境 | ファイル |
+|---|---|
+| macOS（Apple Silicon） | `nes-go_<version>_macos_arm64.tar.gz` |
+| macOS（Intel） | `nes-go_<version>_macos_x86_64.tar.gz` |
+| Windows | `nes-go_<version>_windows_x86_64.zip`（ARM 版は `windows_arm64`） |
+| Linux（x86_64） | `nes-go_<version>_linux_x86_64.tar.gz` |
+
+キー操作：A＝A、B＝B、Shift＝SELECT、Space＝START、矢印キー＝十字キー。
+
+macOS では署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
 
 ```
 xattr -d com.apple.quarantine ./nes-go
 ./nes-go <ROMファイルのパス>
 ```
 
-ブランチ（main・作業ブランチ）へ push するたびにスナップショットもビルドされ、Actions の実行結果ページの Artifacts（`nes-go-macos`）から取得できます。
+Windows では、コマンドプロンプトか PowerShell から ROM のパスを引数にして起動します（ダブルクリックでは ROM を指定できず、何も表示されずに終了します）。
+
+```
+nes-go.exe <ROMファイルのパス>
+```
+
+Linux 版は GL / X11 のライブラリ（`libgl1`・`libx11-6` など。デスクトップ環境なら通常入っている）が必要です。
+
+ブランチ（master・作業ブランチ）へ push するたびにスナップショットもビルドされ、Actions の実行結果ページの Artifacts（`nes-go`）から取得できます。
 
 ## リリース手順
 
-`v*` 形式のタグを push すると、GitHub Actions（macOS ランナー）上で GoReleaser が動き、GitHub Release にバイナリが登録されます。
+`v*` 形式のタグを push すると、GitHub Actions（ubuntu ランナー）上で GoReleaser が動き、GitHub Release にバイナリが登録されます。
 
 ```
 git tag v0.1.0

@@ -1,9 +1,7 @@
 # GoReleaser の設定
-# 現行の ebiten v1 は macOS で cgo（OpenGL/Cocoa）を使うため、macOS ランナー上でビルドする。
-# Linux からのクロスビルドはできない。
-# また ebiten v1.10.2 は Apple Silicon 登場前の版で、arm64 向けは objc.h の BOOL 型と衝突してビルドできない。
-# そのため amd64 のみ作り、Apple Silicon では Rosetta 2 で動かす。
-# ebiten v2 へ移行すれば macOS 向けも cgo 不要になり、arm64 対応と Linux からのクロスビルドができる。
+# ebiten v2 は macOS・Windows 向けに cgo が要らない（purego）ため、ubuntu ランナー1台からクロスビルドする。
+# Linux 向けは ebiten v2 でも cgo（GL / X11）が要るので、ランナーと同じ amd64 だけを作る
+# （arm64 はクロスコンパイラと arm64 の GL / X11 ライブラリが要るため作っていない）。
 version: 2
 
 project_name: nes-go
@@ -13,13 +11,43 @@ before:
     - go mod download
 
 builds:
-  - id: nes-go
+  - id: darwin
+    main: ./cmd/nes-go
+    binary: nes-go
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+
+  - id: windows
+    main: ./cmd/nes-go
+    binary: nes-go
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+
+  - id: linux
     main: ./cmd/nes-go
     binary: nes-go
     env:
       - CGO_ENABLED=1
     goos:
-      - darwin
+      - linux
     goarch:
       - amd64
     flags:
@@ -30,7 +58,14 @@ builds:
 archives:
   - id: nes-go
     formats: [tar.gz]
-    name_template: "{{ .ProjectName }}_{{ .Version }}_macos_x86_64"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    # 例: nes-go_0.1.0_macos_arm64.tar.gz、nes-go_0.1.0_windows_x86_64.zip
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_
+      {{- if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_
+      {{- if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
     files:
       - README.md
       - LICENSE

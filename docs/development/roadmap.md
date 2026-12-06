@@ -14,7 +14,7 @@ ROM は手元で用意する。市販ゲームの ROM はリポジトリに入�
 2. ~~現行のテストを CI で回す~~（PR #2 で完了）
 3. テストを充実させる
 4. ~~ライブラリを更新する（Go のバージョン、`golang.org/x/xerrors` → 標準の `errors`、`github.com/golang/mock` → `go.uber.org/mock` など）~~（PR #11 で完了）
-5. ebiten v2 へ移行する
+5. ~~ebiten v2 へ移行する~~（PR #12 で完了）
 
 テストを先に充実させるのは、ライブラリ更新と ebiten v2 移行で振る舞いが変わっていないことを確かめるため。
 
@@ -44,7 +44,3 @@ Bus（`pkg/impl/bus_test.go`）・PPU レジスタ（`pkg/impl/ppu2_test.go`、`
 - `pkg/domain/rom.go` の `parseROM` は、本体がヘッダのサイズより短くてもエラーにせず panic する
 - `pkg/impl/cpu.go` に、I フラグと B フラグがともに 0 なら毎命令 IRQ を起こす分岐がある（IRQ 線の概念が無い）。NMI のサイクル数が 0
 - スーパーマリオを動かすと `$8EBB` の `STA $2007` でクラッシュする。PPUADDR を 14 ビットでマスクせずに `WriteByPPU` へ渡しているため。直すときは、PPUDATA のアクセスに PPU 内部レジスタ v（`& 0x3FFF`）を使って `PPUAddr` との重複をなくし、PPUDATA 読み出しのバッファも足す方針
-
-### 無害なもの
-
-- macOS で出る `Cocoa: Failed to retrieve display name` は、ebiten v1 が使っている古い GLFW の警告で、動作には影響しない

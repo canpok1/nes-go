@@ -3,7 +3,7 @@
 ## 前提条件
 
 - Go: 1.25 以上（`go.mod` の `go 1.25.0`）。CI は `go-version: stable`（最新の安定版）で動かしている。手元が Go 1.21 以上なら、古くてもツールチェーンの自動切り替えで必要な版が取得される（golangci-lint v2.15.0 は Go 1.26 以上を要し、`make lint` のときはその版が取得される）
-- ebiten v1.10.2 が cgo で GL / X11（macOS では Cocoa）を使うため、`pkg/frontend` と `cmd` のビルドに C コンパイラが要る
+- ebiten v2 は Linux では cgo で GL / X11 を使うため、Linux で `pkg/frontend` と `cmd` をビルドするには C コンパイラが要る（macOS・Windows では cgo は要らない）
 - Linux では次のパッケージが要る（CI と同じ）
 
   ```bash
@@ -46,9 +46,7 @@ go test ./pkg/impl/component/ -run TestCPUStatusRegisterUpdateN
 
 - `check-mock` と `check-tidy` は、作り直したモックや整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
 - golangci-lint v2.15.0 は Go 1.26 以上を要する。手元の Go が古くても、Go のツールチェーン自動切り替えで新しい Go が取得される
-- Linux で `make check`（vet・lint）と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（`pkg/frontend` と `cmd` の ebiten v1 の cgo を型検査・ビルドするため）。画面（Xvfb）は要らない
-
-README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` は存在しない。
+- Linux で `make check`（vet・lint）と `make test` を動かすには、前提条件の GL / X11 ライブラリが要る（`pkg/frontend` と `cmd` の ebiten の cgo を型検査・ビルドするため）。画面（Xvfb）は要らない
 
 ## 開発ルールを強制するツール
 
@@ -71,9 +69,9 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 |---|---|---|
 | `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make test`（`make test-core` を含む） |
 | `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
-| `release.yml` | macos-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
+| `release.yml` | ubuntu-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go`）に添付、`v*` タグの push で GitHub Release に登録 |
 
-- macOS 向けは amd64 のみ（`.goreleaser.yaml`）。ebiten v1.10.2 は darwin/arm64 でビルドできないため。Apple Silicon では Rosetta 2 で動かす
+- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）（`.goreleaser.yaml`）。macOS と Windows は `CGO_ENABLED=0` で ubuntu からクロスビルドする。Linux は cgo が要るため、ランナーと同じ amd64 だけ
 - PR を出す前に、手元で `make check` と `make test` を通しておく
 
 ## リリース

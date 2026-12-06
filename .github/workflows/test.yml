@@ -21,7 +21,7 @@ jobs:
         with:
           go-version: stable
 
-      # ebiten v1 は cgo で GL / X11 を使う。pkg/frontend と cmd の型検査・ビルドのために開発ライブラリを入れる
+      # ebiten は Linux では cgo で GL / X11 を使う。pkg/frontend と cmd の型検査・ビルドのために開発ライブラリを入れる
       - name: Install GL / X11 libraries
         run: |
           sudo apt-get update

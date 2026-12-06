@@ -4,7 +4,7 @@ import (
 	"nes-go/pkg/domain"
 	"nes-go/pkg/log"
 
-	"github.com/hajimehoshi/ebiten"
+	"github.com/hajimehoshi/ebiten/v2"
 )
 
 // Pad ...

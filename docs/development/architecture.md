@@ -52,7 +52,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
 
 なお `domain → impl` のような逆向きの import は、そもそも Go の import 循環としてコンパイルエラーになる。depguard が実際に効くのは、ebiten と `pkg/frontend` の使用箇所の制限と、これから足すパッケージの依存の向きである。
 
-ebiten v2 へ移行するときに書き換えるのは `pkg/frontend` と `cmd/*` だけで済む。ebiten を触るファイルをこの外に増やさない。
+ebiten（v2）を差し替えたり更新したりするときに書き換えるのは `pkg/frontend` と `cmd/*` だけで済む。ebiten を触るファイルをこの外に増やさない。
 
 ## 各パッケージの置き場所の目安
 
@@ -68,7 +68,7 @@ ebiten v2 へ移行するときに書き換えるのは `pkg/frontend` と `cmd/
 
 1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`Renderer`・`Pad` を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
 2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
-3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のループ）になる
+3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のゲームループ）になる。`Renderer.Render` は受け取ったフレームを保持するだけで、ゲームループの `Draw` がそれを画面に描く（2つの goroutine の間はミューテックスで受け渡す）
 4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）
 5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
 6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
