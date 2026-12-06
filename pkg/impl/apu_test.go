@@ -475,15 +475,32 @@ func TestAPUNoiseSound(t *testing.T) {
 		name       string
 		writes     []apuWrite
 		wantSilent bool
+		// 0.25 秒で 0 を上向きにまたぐ回数の範囲（周期が短いほど多い）。wantSilent なら見ない
+		minCrossings, maxCrossings int
 	}{
 		{
-			name: "when noise is enabled and length counter is loaded, output sound",
+			// P = 4 は 64 CPU サイクルごと（約 28 kHz）にシフトレジスタが進むので、細かく揺れる
+			name: "when noise period is short, output sound with many crossings",
 			writes: []apuWrite{
 				{0x4015, 0x08},
 				{0x400C, 0x3F},
 				{0x400E, 0x04},
 				{0x400F, 0x08},
 			},
+			minCrossings: 500,
+			maxCrossings: 6000,
+		},
+		{
+			// P = 15 は 4068 CPU サイクルごと（約 440 Hz）にしか進まないので、またぐ回数は少ない
+			name: "when noise period is long, output sound with few crossings",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x3F},
+				{0x400E, 0x0F},
+				{0x400F, 0x08},
+			},
+			minCrossings: 3,
+			maxCrossings: 150,
 		},
 		{
 			// $4015 で有効にしていないと長さカウンタがロードされず、鳴らない
@@ -511,20 +528,33 @@ func TestAPUNoiseSound(t *testing.T) {
 			a.FlushAudio()
 
 			var peak float32
-			for _, v := range sink.samples[2400:] {
+			crossings := 0
+			samples := sink.samples[2400:]
+			for i, v := range samples {
 				peak = max(peak, v, -v)
+				if i > 0 && samples[i-1] < 0 && v >= 0 {
+					crossings++
+				}
 			}
-			if tt.wantSilent && peak >= 0.001 {
-				t.Errorf("wrong peak\ngot : %v\nwant: less than 0.001", peak)
+			if tt.wantSilent {
+				if peak >= 0.001 {
+					t.Errorf("wrong peak\ngot : %v\nwant: less than 0.001", peak)
+				}
+				return
 			}
-			if !tt.wantSilent && peak < 0.02 {
+			if peak < 0.02 {
 				t.Errorf("wrong peak\ngot : %v\nwant: at least 0.02", peak)
+			}
+			// 見たサンプルは 0.2 秒ぶん（最初の 0.05 秒を除く）なので、0.25 秒あたりに直す
+			crossings = crossings * 12000 / len(samples)
+			if crossings < tt.minCrossings || crossings > tt.maxCrossings {
+				t.Errorf("wrong crossings per 0.25 s\ngot : %v\nwant: %v to %v", crossings, tt.minCrossings, tt.maxCrossings)
 			}
 		})
 	}
 }
 
-func TestAPUPulseFrameClocks(t *testing.T) {
+func TestAPUFrameClocks(t *testing.T) {
 	tests := []struct {
 		name   string
 		writes []apuWrite
@@ -552,6 +582,39 @@ func TestAPUPulseFrameClocks(t *testing.T) {
 				{0x4000, 0x9F},
 				{0x4002, 253},
 				{0x4003, 0x03 << 3},
+			},
+			wantSilentEnd: true,
+		},
+		{
+			// 三角波の線形カウンタは四分フレームで減る。リロード値 3 なら 4 四分フレームで止まり、無音になる
+			name: "when triangle linear counter runs out by quarter frames, sound stops",
+			writes: []apuWrite{
+				{0x4015, 0x04},
+				{0x4008, 0x03},
+				{0x400A, 126},
+				{0x400B, 0x08},
+			},
+			wantSilentEnd: true,
+		},
+		{
+			// ノイズも音量固定なしなら、四分フレームごとにエンベロープが減衰する
+			name: "when noise envelope is not constant, volume decays by quarter frames",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x2F},
+				{0x400E, 0x04},
+				{0x400F, 0x08},
+			},
+			wantDecay: true,
+		},
+		{
+			// ノイズの長さカウンタも半フレームで減り、0 になると無音になる
+			name: "when noise length counter is not halted, sound stops after length counter reaches 0",
+			writes: []apuWrite{
+				{0x4015, 0x08},
+				{0x400C, 0x1F},
+				{0x400E, 0x04},
+				{0x400F, 0x03 << 3},
 			},
 			wantSilentEnd: true,
 		},

@@ -69,8 +69,16 @@ func (t *APUTriangle) ClockQuarterFrame() {
 	}
 }
 
+// triangleUltrasonicOutput ... 周期が可聴域を超えるときに出す値。実機ではフィルタで平均され、振幅の半分ほどの一定値になる
+const triangleUltrasonicOutput = 7
+
 // Output ... ミキサーへ出す値（0〜15）。
-// シーケンサが止まっているあいだは、止まった位置の値を出し続ける（0 にすると止めるたびにプツッと鳴る）
+//   - シーケンサが止まっているあいだは、止まった位置の値を出し続ける（0 にすると止めるたびにプツッと鳴る）
+//   - 周期 t が 0・1（約 55.9 kHz・28 kHz）のときは一定の値を出す。48 kHz への間引きは平均をとるだけなので、
+//     そのまま出すと折り返して可聴域の高い音になるため（周期 0 を書いて三角波を止めるゲームがある）
 func (t *APUTriangle) Output() byte {
+	if t.timerPeriod < 2 {
+		return triangleUltrasonicOutput
+	}
 	return triangleSequence[t.step]
 }

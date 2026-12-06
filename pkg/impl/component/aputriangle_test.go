@@ -78,23 +78,81 @@ func TestAPUTriangleWaveform(t *testing.T) {
 	}
 }
 
-func TestAPUTriangleLengthCounterStops(t *testing.T) {
-	// 長さカウンタが 0 なら、線形カウンタが 0 でなくてもシーケンサは止まり、止まった位置の値を出し続ける
-	tr, l := newTestTriangle()
-	tr.WriteLinearCounter(0xFF)
-	tr.WriteTimerLow(0x00)
-	tr.WriteTimerHigh(0x08)
-	tr.ClockQuarterFrame()
-	for i := 0; i < 5; i++ {
-		tr.ClockTimer() // 周期 0 なので毎回進む：15→14→13→12→11
+func TestAPUTriangleLengthCounter(t *testing.T) {
+	tests := []struct {
+		name          string
+		disableLength bool // 5 ステップ進めたあとに $4015 で無効にして長さカウンタを 0 にするか
+		want          byte // さらに ClockTimer を 5 回呼んだあとの出力
+	}{
+		{
+			// 周期 2 なら ClockTimer 3 回で 1 ステップ進む。10 ステップ進んで 15 から 5 になる
+			name:          "when length counter is nonzero, sequencer keeps advancing",
+			disableLength: false,
+			want:          5,
+		},
+		{
+			// 長さカウンタが 0 なら、線形カウンタが 0 でなくてもシーケンサは止まり、止まった位置の値（10）を出し続ける
+			name:          "when length counter is 0, sequencer stops and keeps its output",
+			disableLength: true,
+			want:          10,
+		},
 	}
-	before := tr.Output()
-	l.SetEnabled(false)
-	for i := 0; i < 5; i++ {
-		tr.ClockTimer()
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tr, l := newTestTriangle()
+			tr.WriteLinearCounter(0xFF)
+			tr.WriteTimerLow(0x02)
+			tr.WriteTimerHigh(0x08)
+			tr.ClockQuarterFrame()
+			triangleOutputs(tr, 2, 5) // 15 から 5 ステップ進めて 10 にする
+			if tt.disableLength {
+				l.SetEnabled(false)
+			}
+			triangleOutputs(tr, 2, 5)
+			if got := tr.Output(); got != tt.want {
+				t.Errorf("wrong output\ngot : %v\nwant: %v", got, tt.want)
+			}
+		})
 	}
-	if got := tr.Output(); got != before || got != 10 {
-		t.Errorf("wrong output\ngot : %v\nwant: %v (stays)", got, 10)
+}
+
+func TestAPUTriangleUltrasonic(t *testing.T) {
+	tests := []struct {
+		name   string
+		period byte // $400A（上位は 0）
+		want   []byte
+	}{
+		{
+			// 周期 0・1 は可聴域を超える（実機ではフィルタで平均され、振幅の半分ほどの一定値になる）ので、7 を出す
+			name:   "when timer period is 0, output constant 7",
+			period: 0x00,
+			want:   []byte{7, 7, 7, 7},
+		},
+		{
+			name:   "when timer period is 1, output constant 7",
+			period: 0x01,
+			want:   []byte{7, 7, 7, 7},
+		},
+		{
+			name:   "when timer period is 2, output triangle",
+			period: 0x02,
+			want:   []byte{15, 14, 13, 12},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tr, _ := newTestTriangle()
+			tr.WriteLinearCounter(0xFF)
+			tr.WriteTimerLow(tt.period)
+			tr.WriteTimerHigh(0x08)
+			tr.ClockQuarterFrame()
+			got := triangleOutputs(tr, int(tt.period), len(tt.want))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong output\ngot : %v\nwant: %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -103,6 +161,7 @@ func TestAPUTriangleLinearCounter(t *testing.T) {
 		name    string
 		linear  byte // $4008
 		quarter int  // $400B の書き込みのあとに四分フレームを進める回数
+		rewrite bool // そのあと、もう一度 $400B を書いて四分フレームを 1 回進めるか
 		want    bool // そのあと、シーケンサが進むか（線形カウンタ > 0）
 	}{
 		{
@@ -125,19 +184,31 @@ func TestAPUTriangleLinearCounter(t *testing.T) {
 			quarter: 10,
 			want:    true,
 		},
+		{
+			// 0 まで減ったあとでも、$400B を書くとリロードフラグが立ち、次の四分フレームで R を読み込み直す
+			name:    "when $400B is written again after counter reaches 0, counter reloads",
+			linear:  0x03,
+			quarter: 4,
+			rewrite: true,
+			want:    true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tr, _ := newTestTriangle()
 			tr.WriteLinearCounter(tt.linear)
-			tr.WriteTimerLow(0x00)
+			tr.WriteTimerLow(0x02)
 			tr.WriteTimerHigh(0x08)
 			for i := 0; i < tt.quarter; i++ {
 				tr.ClockQuarterFrame()
 			}
+			if tt.rewrite {
+				tr.WriteTimerHigh(0x08)
+				tr.ClockQuarterFrame()
+			}
 			before := tr.Output()
-			tr.ClockTimer()
+			triangleOutputs(tr, 2, 1)
 			if got := tr.Output() != before; got != tt.want {
 				t.Errorf("wrong advance\ngot : %v\nwant: %v", got, tt.want)
 			}

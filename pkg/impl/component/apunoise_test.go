@@ -114,18 +114,39 @@ func TestAPUNoisePeriod(t *testing.T) {
 }
 
 func TestAPUNoiseOutput(t *testing.T) {
-	// 長さカウンタが 0 なら、シフトレジスタの bit 0 が 0 でも無音
-	l := component.NewAPULengthCounter()
-	l.SetEnabled(true)
-	n := component.NewAPUNoise(l)
-	n.WriteControl(0x3F)
-	n.WriteLength(0x08)
-	n.ClockTimer() // 0x4000：bit 0 が 0
-	if got := n.Output(); got != 15 {
-		t.Fatalf("wrong output\ngot : %v\nwant: %v", got, 15)
+	tests := []struct {
+		name          string
+		disableLength bool // $4015 で無効にして長さカウンタを 0 にするか
+		want          byte
+	}{
+		{
+			// シフトレジスタの bit 0 が 0 なら、エンベロープの音量を出す
+			name:          "when bit 0 is 0 and length counter is nonzero, output volume",
+			disableLength: false,
+			want:          15,
+		},
+		{
+			// 長さカウンタが 0 なら、シフトレジスタの bit 0 が 0 でも無音
+			name:          "when length counter is 0, output 0",
+			disableLength: true,
+			want:          0,
+		},
 	}
-	l.SetEnabled(false)
-	if got := n.Output(); got != 0 {
-		t.Errorf("wrong output after length counter is cleared\ngot : %v\nwant: %v", got, 0)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := component.NewAPULengthCounter()
+			l.SetEnabled(true)
+			n := component.NewAPUNoise(l)
+			n.WriteControl(0x3F)
+			n.WriteLength(0x08)
+			n.ClockTimer() // 1 → 0x4000：bit 0 が 0
+			if tt.disableLength {
+				l.SetEnabled(false)
+			}
+			if got := n.Output(); got != tt.want {
+				t.Errorf("wrong output\ngot : %v\nwant: %v", got, tt.want)
+			}
+		})
 	}
 }
