@@ -34,6 +34,7 @@ func main() {
 		SCALE,
 		"nes-go",
 		ENABLE_DEBUG_PRINT,
+		true, // 音は鳴らさないので、フレームの時刻で速さを合わせる
 	)
 	if err != nil {
 		return

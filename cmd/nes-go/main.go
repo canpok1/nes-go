@@ -17,6 +17,8 @@ const (
 	ENABLE_DEBUG_PRINT = true
 	ENABLE_FUNC_NAME   = false
 	FIRST_PC           = 0x0000
+	ENABLE_AUDIO       = true  // false なら音を鳴らさず、フレームの時刻で速さを合わせる
+	AUDIO_SAMPLE_RATE  = 48000 // 音のサンプルレート（Hz）
 )
 
 func main() {
@@ -54,10 +56,22 @@ func main() {
 
 	ppu := impl.NewPPU2()
 
+	// 音を鳴らすときは、音声の再生に合わせて AudioPlayer がエミュレータの速さを合わせる。鳴らせないときはフレームの時刻で合わせる
+	var audioPlayer *frontend.AudioPlayer
+	if ENABLE_AUDIO {
+		p, err := frontend.NewAudioPlayer(AUDIO_SAMPLE_RATE)
+		if err != nil {
+			log.Warn("audio is disabled: %v", err)
+		} else {
+			audioPlayer = p
+		}
+	}
+
 	renderer, err := frontend.NewRenderer(
 		SCALE,
 		"nes-go",
 		ENABLE_DEBUG_PRINT,
+		audioPlayer == nil,
 	)
 	if err != nil {
 		return
@@ -72,6 +86,9 @@ func main() {
 		Pad2:     makePad2(),
 		Renderer: renderer,
 		Recorder: &domain.Recorder{},
+	}
+	if audioPlayer != nil {
+		nes.AudioSink = audioPlayer
 	}
 
 	if err := nes.Setup(romPath); err != nil {

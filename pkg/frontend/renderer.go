@@ -25,12 +25,14 @@ type Renderer struct {
 	fps              float64
 
 	nextFrameTime time.Time // 次のフレームを渡してよい時刻（エミュレータを実機の速さに合わせる）
+	waitFrame     bool      // Render でフレームの時刻まで待つか。音を鳴らすときは AudioPlayer が速さを合わせるので待たない
 
 	enableDebugPrint bool
 }
 
-// NewRenderer ...
-func NewRenderer(scale float64, title string, enableDebugPrint bool) (domain.Renderer, error) {
+// NewRenderer ... waitFrame が true なら、Render がフレームの時刻まで待ってエミュレータを実機の速さに合わせる。
+// 音を鳴らすとき（AudioPlayer が速さを合わせる）は false にする
+func NewRenderer(scale float64, title string, enableDebugPrint bool, waitFrame bool) (domain.Renderer, error) {
 	return &Renderer{
 		width:            domain.ResolutionWidth,
 		height:           domain.ResolutionHeight,
@@ -38,6 +40,7 @@ func NewRenderer(scale float64, title string, enableDebugPrint bool) (domain.Ren
 		title:            title,
 		imageBuf:         ebiten.NewImage(domain.ResolutionWidth, domain.ResolutionHeight),
 		enableDebugPrint: enableDebugPrint,
+		waitFrame:        waitFrame,
 	}, nil
 }
 
@@ -93,9 +96,11 @@ func (m *Renderer) waitForNextFrame() {
 	m.nextFrameTime = m.nextFrameTime.Add(frameDuration)
 }
 
-// Render ... フレームを受け取り、実機の速さを超えないよう次のフレームの時刻まで待つ
+// Render ... フレームを受け取る。waitFrame なら、実機の速さを超えないよう次のフレームの時刻まで待つ
 func (m *Renderer) Render(s *domain.Screen) error {
-	m.waitForNextFrame()
+	if m.waitFrame {
+		m.waitForNextFrame()
+	}
 
 	p := toPixels(s)
 
