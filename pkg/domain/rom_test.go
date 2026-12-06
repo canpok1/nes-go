@@ -223,3 +223,261 @@ func openROM(p string) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// makeINESROM はテスト用の iNES 形式のバイト列を作る。
+// ヘッダの 4・5 バイト目に PRG / CHR のサイズ、6〜15 バイト目に flags を入れ、
+// PRG-ROM は 0x01、CHR-ROM は 0x02 で埋める。
+func makeINESROM(prgSize, chrSize uint8, flags []byte, bodySize int) []byte {
+	rom := make([]byte, 0x10+bodySize)
+	copy(rom, []byte{'N', 'E', 'S', 0x1A, prgSize, chrSize})
+	copy(rom[6:0x10], flags)
+	prgEnd := 0x10 + int(prgSize)*0x4000
+	for i := 0x10; i < len(rom); i++ {
+		if i < prgEnd {
+			rom[i] = 0x01
+		} else {
+			rom[i] = 0x02
+		}
+	}
+	return rom
+}
+
+func TestParseROM(t *testing.T) {
+	// 現状の振る舞い（実機と異なる）: ヘッダは PRG / CHR のサイズだけを読む。flags6 以降（ミラーリング・マッパー番号・
+	// トレーナーの有無など）は読まずに捨て、CHR-ROM のサイズが 0（CHR-RAM）でもそのまま空の CHR-ROM にする
+	tests := []struct {
+		name       string
+		rom        []byte
+		wantHeader *INESHeader
+		wantPRGLen int
+		wantCHRLen int
+	}{
+		{
+			name:       "when PRG is 1 and CHR is 1, return 16KB PRG-ROM and 8KB CHR-ROM",
+			rom:        makeINESROM(1, 1, nil, 0x4000+0x2000),
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0x2000,
+		},
+		{
+			name:       "when PRG is 2 and CHR is 1, return 32KB PRG-ROM and 8KB CHR-ROM",
+			rom:        makeINESROM(2, 1, nil, 0x8000+0x2000),
+			wantHeader: &INESHeader{PRGROMSize: 2, CHRROMSize: 1},
+			wantPRGLen: 0x8000,
+			wantCHRLen: 0x2000,
+		},
+		{
+			name:       "when CHR is 0 (CHR-RAM), return empty CHR-ROM (known bug)",
+			rom:        makeINESROM(1, 0, nil, 0x4000),
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 0},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0,
+		},
+		{
+			name:       "when flags6 has vertical mirroring and mapper 1, ignore them (known bug)",
+			rom:        makeINESROM(1, 1, []byte{0x11}, 0x4000+0x2000),
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0x2000,
+		},
+		{
+			name:       "when rom has extra bytes after CHR-ROM, ignore them",
+			rom:        makeINESROM(1, 1, nil, 0x4000+0x2000+0x10),
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0x2000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseROM(tt.rom)
+			if err != nil {
+				t.Fatalf("failed to parse\nerr: %v", err)
+			}
+
+			if !reflect.DeepEqual(got.Header, tt.wantHeader) {
+				t.Errorf("wrong header\ngot : %#v\nwant: %#v", got.Header, tt.wantHeader)
+			}
+			if len(*got.Prgrom) != tt.wantPRGLen {
+				t.Errorf("wrong PRG-ROM length\ngot : %#v\nwant: %#v", len(*got.Prgrom), tt.wantPRGLen)
+			}
+			if len(*got.Chrrom) != tt.wantCHRLen {
+				t.Errorf("wrong CHR-ROM length\ngot : %#v\nwant: %#v", len(*got.Chrrom), tt.wantCHRLen)
+			}
+			for i, b := range *got.Prgrom {
+				if b != 0x01 {
+					t.Errorf("wrong PRG-ROM data\nindex: %#v\ngot : %#v\nwant: %#v", i, b, 0x01)
+					break
+				}
+			}
+			for i, b := range *got.Chrrom {
+				if b != 0x02 {
+					t.Errorf("wrong CHR-ROM data\nindex: %#v\ngot : %#v\nwant: %#v", i, b, 0x02)
+					break
+				}
+			}
+		})
+	}
+}
+
+func TestParseROMWithShortBody(t *testing.T) {
+	// 現状の振る舞い（実機と異なる）: ヘッダのサイズより本体が短くてもエラーを返さず、スライスの範囲外で panic する
+	// （壊れた ROM はエラーにするのが望ましい）
+	tests := []struct {
+		name      string
+		rom       []byte
+		wantPanic bool
+	}{
+		{
+			name:      "when PRG-ROM is shorter than header says, panic (known bug)",
+			rom:       makeINESROM(2, 1, nil, 0x4000),
+			wantPanic: true,
+		},
+		{
+			name:      "when CHR-ROM is shorter than header says, panic (known bug)",
+			rom:       makeINESROM(1, 1, nil, 0x4000+0x1000),
+			wantPanic: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := func() (panicked bool) {
+				defer func() {
+					if r := recover(); r != nil {
+						panicked = true
+					}
+				}()
+				_, _ = parseROM(tt.rom)
+				return false
+			}()
+			if got != tt.wantPanic {
+				t.Errorf("wrong panic\ngot : %v\nwant: %v", got, tt.wantPanic)
+			}
+		})
+	}
+}
+
+func TestFetchROMSize(t *testing.T) {
+	tests := []struct {
+		name       string
+		romPath    string
+		wantHeader *INESHeader
+		wantPRGLen int
+		wantCHRLen int
+	}{
+		{
+			name:       "when rom is hello-world, return 32KB PRG-ROM and 8KB CHR-ROM",
+			romPath:    "../../test/roms/hello-world/hello-world.nes",
+			wantHeader: &INESHeader{PRGROMSize: 2, CHRROMSize: 1},
+			wantPRGLen: 0x8000,
+			wantCHRLen: 0x2000,
+		},
+		{
+			name:       "when rom is nestest, return 16KB PRG-ROM and 8KB CHR-ROM",
+			romPath:    "../../test/roms/cpu-test/nestest.nes",
+			wantHeader: &INESHeader{PRGROMSize: 1, CHRROMSize: 1},
+			wantPRGLen: 0x4000,
+			wantCHRLen: 0x2000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := FetchROM(tt.romPath)
+			if err != nil {
+				t.Fatalf("failed to fetch rom\nerr: %v", err)
+			}
+			if !reflect.DeepEqual(got.Header, tt.wantHeader) {
+				t.Errorf("wrong header\ngot : %#v\nwant: %#v", got.Header, tt.wantHeader)
+			}
+			if len(*got.Prgrom) != tt.wantPRGLen {
+				t.Errorf("wrong PRG-ROM length\ngot : %#v\nwant: %#v", len(*got.Prgrom), tt.wantPRGLen)
+			}
+			if len(*got.Chrrom) != tt.wantCHRLen {
+				t.Errorf("wrong CHR-ROM length\ngot : %#v\nwant: %#v", len(*got.Chrrom), tt.wantCHRLen)
+			}
+		})
+	}
+}
+
+func TestFetchROMError(t *testing.T) {
+	tests := []struct {
+		name    string
+		romPath string
+	}{
+		{
+			name:    "when rom file does not exist, return error",
+			romPath: "../../test/roms/not-exist.nes",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := FetchROM(tt.romPath)
+			if err == nil {
+				t.Errorf("wrong error\ngot : %v\nwant: error", err)
+			}
+			if got != nil {
+				t.Errorf("wrong output\ngot : %#v\nwant: nil", got)
+			}
+		})
+	}
+}
+
+func TestCHRROMGetTilePattern(t *testing.T) {
+	// 各バイトにタイル番号（下位8ビット）を入れ、パターンテーブル1（0x1000〜）は最上位ビットを反転する。
+	// 返る16バイトがすべて want なら、正しいタイルを切り出せている
+	chr := make(CHRROM, 0x2000)
+	for i := range chr {
+		chr[i] = byte(i>>4) ^ byte(i>>12)*0x80
+	}
+
+	tests := []struct {
+		name          string
+		patternTblIdx uint8
+		no            uint8
+		want          byte
+	}{
+		{
+			name:          "when pattern table is 0 and no is 0, return CHR-ROM[0x0000:0x0010]",
+			patternTblIdx: 0,
+			no:            0,
+			want:          0x00,
+		},
+		{
+			name:          "when pattern table is 0 and no is 0xFF, return CHR-ROM[0x0FF0:0x1000]",
+			patternTblIdx: 0,
+			no:            0xFF,
+			want:          0xFF,
+		},
+		{
+			name:          "when pattern table is 1 and no is 0x01, return CHR-ROM[0x1010:0x1020]",
+			patternTblIdx: 1,
+			no:            0x01,
+			want:          0x81,
+		},
+		{
+			name:          "when pattern table is 1 and no is 0xFF, return CHR-ROM[0x1FF0:0x2000]",
+			patternTblIdx: 1,
+			no:            0xFF,
+			want:          0x7F,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := chr.GetTilePattern(tt.patternTblIdx, tt.no)
+			if len(*got) != 0x10 {
+				t.Fatalf("wrong length\ngot : %#v\nwant: %#v", len(*got), 0x10)
+			}
+			for i, b := range *got {
+				if b != tt.want {
+					t.Errorf("wrong tile pattern\nindex: %#v\ngot : %#v\nwant: %#v", i, b, tt.want)
+					break
+				}
+			}
+		})
+	}
+}
