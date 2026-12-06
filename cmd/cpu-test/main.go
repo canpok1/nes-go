@@ -2,6 +2,7 @@ package main
 
 import (
 	"nes-go/pkg/domain"
+	"nes-go/pkg/frontend"
 	"nes-go/pkg/impl"
 	"nes-go/pkg/log"
 	"os"
@@ -29,7 +30,7 @@ func main() {
 	cpu := impl.NewCPU(&firstPC)
 	ppu := impl.NewPPU2()
 
-	renderer, err := impl.NewRenderer(
+	renderer, err := frontend.NewRenderer(
 		SCALE,
 		"nes-go",
 		ENABLE_DEBUG_PRINT,
@@ -57,7 +58,7 @@ func main() {
 }
 
 func makePad1() domain.Pad {
-	return impl.NewPad(map[domain.ButtonType]ebiten.Key{
+	return frontend.NewPad(map[domain.ButtonType]ebiten.Key{
 		domain.ButtonTypeA:      ebiten.KeyA,
 		domain.ButtonTypeB:      ebiten.KeyB,
 		domain.ButtonTypeSelect: ebiten.KeyShift,
@@ -70,5 +71,5 @@ func makePad1() domain.Pad {
 }
 
 func makePad2() domain.Pad {
-	return impl.NewPad(map[domain.ButtonType]ebiten.Key{})
+	return frontend.NewPad(map[domain.ButtonType]ebiten.Key{})
 }

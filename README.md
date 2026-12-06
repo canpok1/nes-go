@@ -30,9 +30,10 @@ git push origin v0.1.0
 # 実行
 go run ./cmd/nes-go <ROMファイルのパス>
 
-# テスト（Linux では GL/X11 の開発ライブラリと Xvfb が必要。CI と同じ手順は .github/workflows/test.yml）
-go test ./...          # macOS
-xvfb-run -a go test ./...  # Linux
+# テスト（Linux では GL/X11 の開発ライブラリが必要。CI と同じ手順は .github/workflows/test.yml）
+go test ./...
+# エミュレータ本体だけなら、GL/X11 が無くても cgo なしでテストできる
+make test-core
 
 # フォーマット
 gofmt -w .

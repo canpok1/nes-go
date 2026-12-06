@@ -21,12 +21,11 @@ jobs:
         with:
           go-version: stable
 
-      # ebiten v1 は cgo で GL / X11 を使い、パッケージの初期化時にウィンドウシステムを要求する。
-      # そのためビルド用の開発ライブラリと、画面の代わりになる Xvfb を入れる。
-      - name: Install GL / X11 libraries and Xvfb
+      # ebiten v1 は cgo で GL / X11 を使う。pkg/frontend と cmd の型検査・ビルドのために開発ライブラリを入れる
+      - name: Install GL / X11 libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev xvfb
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev
 
       # 開発ルールのチェック。ローカルでも同じ make ターゲットで実行できる（docs/development/contributing.md）
       - name: Verify formatting
@@ -45,6 +44,7 @@ jobs:
       - name: Check go mod tidy
         run: make check-tidy
 
+      # まずエミュレータ本体を cgo なしでテストし（ebiten に依存していないことの確認）、次に全体をテストする。
       # test/it は nestest の実行ログと全行照合する
       - name: Test
         run: make test

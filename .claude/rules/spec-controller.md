@@ -1,6 +1,6 @@
 ---
 paths:
-  - "pkg/impl/pad*.go"
+  - "pkg/frontend/pad*.go"
   - "pkg/domain/pad*.go"
 ---
 

@@ -1,7 +1,7 @@
 ---
 paths:
   - "pkg/impl/ppu*.go"
-  - "pkg/impl/renderer*.go"
+  - "pkg/frontend/renderer*.go"
   - "pkg/impl/component/ppu*.go"
   - "pkg/impl/component/backgroundcontroller*.go"
   - "pkg/impl/component/spritecontroller*.go"
