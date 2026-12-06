@@ -77,7 +77,7 @@ mRenderer.EXPECT().Run().AnyTimes()
 
 ### モックの作り直し
 
-生成コマンドはリポジトリに残っていないが、生成ファイルの先頭の `Source:` 行から次のコマンドと分かる。v1.4.0 の mockgen で `pkg/mock_domain/pad.go` が完全に一致することを確認した。
+`make mock` でモックを作り直す。
 
 ```bash
 make mock
@@ -91,7 +91,6 @@ mockgen -source=pkg/domain/pad.go        -destination=pkg/mock_domain/pad.go   -
 ```
 
 `pkg/domain/interfaces.go` か `pkg/domain/pad.go` の interface を変えたら、`make mock` で作り直してコミットに含める。作り直し忘れは `make check-mock`（CI でも実行）で分かる。
-
 
 ## nestest 照合テスト（`test/it/cpu_test.go`）
 
