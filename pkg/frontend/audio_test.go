@@ -198,3 +198,26 @@ func TestAudioBufferWriteWithoutReader(t *testing.T) {
 		t.Errorf("wrong buffered\ngot : %v\nwant: %v", got, 2400)
 	}
 }
+
+func TestAudioBufferWriteWhenReaderStops(t *testing.T) {
+	// 上限を超えて待っている最中に Read が止まっても、readerTimeout が過ぎれば write は固まらずに書き込んで返る
+	b := newAudioBuffer(1000, 48000)
+	b.readerTimeout = 30 * time.Millisecond
+	b.write(make([]float32, 2000))
+	readSamples(t, b, 0)
+
+	done := make(chan struct{})
+	go func() {
+		b.write(make([]float32, 4000))
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("write did not return after reader stopped")
+	}
+	if got := b.buffered(); got != 6000 {
+		t.Errorf("wrong buffered\ngot : %v\nwant: %v", got, 6000)
+	}
+}
