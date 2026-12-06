@@ -16,6 +16,8 @@ func TestPrintable(t *testing.T) {
 		{name: "when string is ascii, keep it", in: "game-1.nes", want: "game-1.nes"},
 		{name: "when string is japanese, keep it", in: "ゲーム.nes", want: "ゲーム.nes"},
 		{name: "when string has control code, replace it with ?", in: "a\tb\n", want: "a?b?"},
+		{name: "when string has delete code, replace it with ?", in: "a\x7fb", want: "a?b"},
+		{name: "when string has line or paragraph separator, replace it with ?", in: "a\u0085b\u2028c\u2029d", want: "a?b?c?d"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -42,6 +44,7 @@ func TestTruncate(t *testing.T) {
 		{name: "when string fits, keep it", in: "abcdef", width: width("abcdef"), wantRight: "abcdef", wantLeft: "abcdef"},
 		{name: "when string is too long, cut it with ellipsis", in: "abcdefgh", width: width("abc…"), wantRight: "abc…", wantLeft: "…fgh"},
 		{name: "when japanese string is too long, cut it by rune", in: "日本語のファイル名.nes", width: width("日本語…"), wantRight: "日本語…", wantLeft: "…名.nes"},
+		{name: "when cut point is before combining mark, keep it with its base", in: "ケ\u3099ームケ\u3099ーム", width: width("ケ\u3099ーム…"), wantRight: "ケ\u3099ーム…", wantLeft: "…ケ\u3099ーム"},
 		{name: "when width is narrower than ellipsis, return empty", in: "abcdefgh", width: 1, wantRight: "", wantLeft: ""},
 	}
 	for _, tt := range tests {
@@ -51,6 +54,28 @@ func TestTruncate(t *testing.T) {
 			}
 			if got := truncateLeft(tt.in, tt.width, face); got != tt.wantLeft {
 				t.Errorf("wrong truncateLeft\ngot : %#v\nwant: %#v", got, tt.wantLeft)
+			}
+		})
+	}
+}
+
+func TestKeepMarks(t *testing.T) {
+	rs := []rune("aケ\u3099b")
+	tests := []struct {
+		name string
+		n    int
+		d    int
+		want int
+	}{
+		{name: "when cut point is not before combining mark, keep it", n: 1, d: -1, want: 1},
+		{name: "when cut point is before combining mark and d is -1, move it before base", n: 2, d: -1, want: 1},
+		{name: "when cut point is before combining mark and d is 1, move it after mark", n: 2, d: 1, want: 3},
+		{name: "when cut point is at the end, keep it", n: 4, d: 1, want: 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := keepMarks(rs, tt.n, tt.d); got != tt.want {
+				t.Errorf("wrong position\ngot : %v\nwant: %v", got, tt.want)
 			}
 		})
 	}

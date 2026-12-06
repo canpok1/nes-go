@@ -23,6 +23,8 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   pad.go              ebiten のキー入力によるパッド（domain.Pad の実装）
   audio.go            ebiten の audio による音の再生（domain.AudioSink の実装）。リングバッファでエミュレータの速さを音声に合わせる
   app.go              ウィンドウ（ebiten.Game の実装）。ゲームの画面にメニューを重ねて描き、キー・マウス・ドラッグ&ドロップを pkg/launcher に渡す
+  font.go             メニューの文字のフォント（fonts/ を go:embed で埋め込む）の読み込みと、描いた幅での文字列の切り詰め
+  fonts/mplus1p/      同梱フォント M PLUS 1p（SIL Open Font License 1.1。入手元とライセンス文も置く）
 pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
                       ゲーム中の入力スクリプトの再生（pkg/headless の PlaybackPad）。ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
 pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink、画面と音を ffmpeg で MP4 にする VideoWriter。ebiten を使わない
@@ -76,7 +78,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
 | `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`（`ScriptPad`・`PlaybackPad`）・`AudioSink`（`WAVSink`・`VideoWriter`））と入力スクリプトの解析。`PlaybackPad` は手で操作するパッドを包んで入力スクリプトの再生と切り替える（キーボードは包んだパッドが読む）。`VideoWriter` だけは PATH 上の ffmpeg を子プロセスで動かし、一時ファイルを作る。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
-| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、設定ファイル。描き方とキーの割り当ては `pkg/frontend/app.go` が持つ |
+| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、設定ファイル。描き方とキーの割り当ては `pkg/frontend`（`app.go`・`font.go`）が持つ |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
 ## 実行フロー

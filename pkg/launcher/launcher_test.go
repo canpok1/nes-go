@@ -177,7 +177,7 @@ func TestLauncherOpen(t *testing.T) {
 		wantErr      bool
 		wantROM      string // 開いたあとに動いている ROM（空なら動いていない）
 		wantVisible  bool
-		wantMessage  bool
+		wantMessage  string // メッセージの先頭（空ならメッセージは出ない）
 		wantRecent   []string
 		wantFirstRun bool // 先に開いた ROM が止まらずに残っているか
 	}{
@@ -194,7 +194,7 @@ func TestLauncherOpen(t *testing.T) {
 			open:        "gone.nes",
 			wantErr:     true,
 			wantVisible: true,
-			wantMessage: true,
+			wantMessage: "gone.nes を開けませんでした: ",
 			wantRecent:  []string{},
 		},
 		{
@@ -211,7 +211,7 @@ func TestLauncherOpen(t *testing.T) {
 			wantErr:      true,
 			wantROM:      "a.nes",
 			wantVisible:  true,
-			wantMessage:  true,
+			wantMessage:  "broken.nes を開けませんでした: ",
 			wantRecent:   []string{"a.nes"},
 			wantFirstRun: true,
 		},
@@ -254,8 +254,8 @@ func TestLauncherOpen(t *testing.T) {
 			if l.MenuVisible() != tt.wantVisible {
 				t.Errorf("wrong visibility\ngot : %v\nwant: %v", l.MenuVisible(), tt.wantVisible)
 			}
-			if got := l.View(20).Message != ""; got != tt.wantMessage {
-				t.Errorf("wrong message\ngot : %#v\nwant message: %v", l.View(20).Message, tt.wantMessage)
+			if got := l.View(20).Message; !hasMessage(got, tt.wantMessage) {
+				t.Errorf("wrong message\ngot : %#v\nwant: %#v...", got, tt.wantMessage)
 			}
 			saved, err := launcher.LoadConfig(filepath.Join(dir, "config.json"))
 			if err != nil {
@@ -442,7 +442,7 @@ func TestLauncherDrop(t *testing.T) {
 		wantRunning bool
 		wantROMDir  string
 		wantTitle   string
-		wantMessage bool
+		wantMessage string // メッセージの先頭（空ならメッセージは出ない）
 		also        string // 一緒に落とすもの（drop のあとに並ぶ）
 	}{
 		{
@@ -464,15 +464,15 @@ func TestLauncherDrop(t *testing.T) {
 		},
 		{
 			name:        "when unsupported file is dropped, show message",
-			drop:        "roms/readme.txt",
-			wantMessage: true,
+			drop:        "roms/readme.md",
+			wantMessage: "readme.md は開けません（.nes ファイル・フォルダ・.txt の入力スクリプトを落としてください）",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			makeTree(t, dir, "roms/a.nes", "roms/b.nes", "roms/readme.txt")
+			makeTree(t, dir, "roms/a.nes", "roms/b.nes", "roms/readme.txt", "roms/readme.md")
 			l := newLauncher(t, dir, &fakeFactory{}, nil)
 			paths := []string{filepath.Join(dir, filepath.FromSlash(tt.drop))}
 			if tt.also != "" {
@@ -497,8 +497,8 @@ func TestLauncherDrop(t *testing.T) {
 					t.Errorf("wrong items\ngot : %#v\nwant: %#v", v.Items, wantItems)
 				}
 			}
-			if got := l.View(20).Message != ""; got != tt.wantMessage {
-				t.Errorf("wrong message\ngot : %#v\nwant message: %v", l.View(20).Message, tt.wantMessage)
+			if got := l.View(20).Message; !hasMessage(got, tt.wantMessage) {
+				t.Errorf("wrong message\ngot : %#v\nwant: %#v...", got, tt.wantMessage)
 			}
 		})
 	}
@@ -775,7 +775,7 @@ func TestLauncherScriptMenu(t *testing.T) {
 			keys:        []launcher.Key{launcher.KeyDown, launcher.KeyEnter},
 			wantVisible: true,
 			wantTitle:   "bad.txt を読めません",
-			wantItems:   []string{"(failed to parse script; path: " + filepath.Join(dir, "bad.txt") + ": failed to parse script, frames is invalid; line: 1, value: \"x\")", "キャンセル"},
+			wantItems:   []string{"（failed to parse script; path: " + filepath.Join(dir, "bad.txt") + ": failed to parse script, frames is invalid; line: 1, value: \"x\"）", "キャンセル"},
 		},
 		{
 			name:        "when cancel is chosen, go back to the list",
@@ -906,10 +906,10 @@ func TestLauncherDropScript(t *testing.T) {
 		name        string
 		running     bool
 		wantTitle   string
-		wantMessage bool
+		wantMessage string // メッセージの先頭（空ならメッセージは出ない）
 	}{
 		{name: "when script is dropped in game, ask how to play it", running: true, wantTitle: "s.txt を再生する（2 フレーム）"},
-		{name: "when script is dropped without rom, show message", running: false, wantTitle: "nes-go", wantMessage: true},
+		{name: "when script is dropped without rom, show message", running: false, wantTitle: "nes-go", wantMessage: "入力スクリプト（s.txt）を再生する前に ROM を開いてください"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -930,11 +930,19 @@ func TestLauncherDropScript(t *testing.T) {
 			if v.Title != tt.wantTitle {
 				t.Errorf("wrong title\ngot : %#v\nwant: %#v", v.Title, tt.wantTitle)
 			}
-			if (v.Message != "") != tt.wantMessage {
-				t.Errorf("wrong message\ngot : %#v\nwant message: %v", v.Message, tt.wantMessage)
+			if !hasMessage(v.Message, tt.wantMessage) {
+				t.Errorf("wrong message\ngot : %#v\nwant: %#v...", v.Message, tt.wantMessage)
 			}
 		})
 	}
+}
+
+// hasMessage ... メッセージが want で始まるか。want が空ならメッセージが出ていないか（エラーの文言は OS で変わるので先頭だけ比べる）
+func hasMessage(got, want string) bool {
+	if want == "" {
+		return got == ""
+	}
+	return strings.HasPrefix(got, want)
 }
 
 func writeFile(t *testing.T, path, content string) {

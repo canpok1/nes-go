@@ -610,7 +610,7 @@ func (l *Launcher) scriptChoicePage(path string) *page {
 		script, err := LoadScript(path)
 		if err != nil {
 			p.title = name + " を読めません"
-			p.add(fmt.Sprintf("(%v)", err), nil)
+			p.add(fmt.Sprintf("（%v）", err), nil)
 			p.add("キャンセル", l.back)
 			return
 		}

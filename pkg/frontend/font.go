@@ -4,7 +4,9 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
@@ -30,11 +32,12 @@ func newMenuFace() (text.Face, error) {
 // ellipsis ... 長すぎて切った文字列に付ける印
 const ellipsis = "…"
 
-// printable ... 制御文字（タブ・改行など）を「?」にする。改行で行が崩れないようにするため
+// printable ... 制御文字（タブ・改行など）と、行や段落を区切る文字（U+2028・U+2029）を「?」にする。
+// text.Draw はこれらで行を変えるので、そのまま描くと次の行に重なるため
 func printable(s string) string {
 	var b strings.Builder
 	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
 			b.WriteByte('?')
 			continue
 		}
@@ -49,12 +52,14 @@ func truncateRight(s string, width float64, face text.Face) string {
 		return s
 	}
 	rs := []rune(s)
-	for n := len(rs) - 1; n > 0; n-- {
-		if t := string(rs[:n]) + ellipsis; textWidth(t, face) <= width {
-			return t
-		}
+	// 先頭から n 文字を残す。残す文字が多いほど幅が広がるので、収まる最大の n を二分探索で探す
+	n := sort.Search(len(rs), func(n int) bool {
+		return textWidth(string(rs[:keepMarks(rs, n+1, -1)])+ellipsis, face) > width
+	})
+	if n = keepMarks(rs, n, -1); n == 0 {
+		return ""
 	}
-	return ""
+	return string(rs[:n]) + ellipsis
 }
 
 // truncateLeft ... 描いた幅が width を超えたら、先頭を「…」にして収める（パスの末尾を残すため）
@@ -63,12 +68,23 @@ func truncateLeft(s string, width float64, face text.Face) string {
 		return s
 	}
 	rs := []rune(s)
-	for n := 1; n < len(rs); n++ {
-		if t := ellipsis + string(rs[n:]); textWidth(t, face) <= width {
-			return t
-		}
+	// 先頭から n 文字を捨てる。捨てる文字が多いほど幅が狭まるので、収まる最小の n を二分探索で探す
+	n := sort.Search(len(rs), func(n int) bool {
+		return textWidth(ellipsis+string(rs[keepMarks(rs, n, 1):]), face) <= width
+	})
+	if n = keepMarks(rs, n, 1); n >= len(rs) {
+		return ""
 	}
-	return ""
+	return ellipsis + string(rs[n:])
+}
+
+// keepMarks ... rs を n 文字目の前で切るとき、結合文字（濁点 U+3099 など）を前の文字から切り離さない位置に n をずらす。
+// d が -1 なら前へ（結合文字ごと捨てる）、1 なら後ろへずらす。macOS のファイル名は濁点を分けた形（NFD）で来ることがあるため
+func keepMarks(rs []rune, n, d int) int {
+	for n > 0 && n < len(rs) && unicode.Is(unicode.Mn, rs[n]) {
+		n += d
+	}
+	return n
 }
 
 // textWidth ... s を1行に描いたときの幅
