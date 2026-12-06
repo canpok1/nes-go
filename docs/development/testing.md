@@ -53,6 +53,14 @@ func TestCPUStatusRegisterUpdateN(t *testing.T) {
 - エラーを期待するケースは、期待するエラーを作る関数（`makeWantErr func() error`）をケースに持たせ、`err.Error()` の文字列を比べている（`rom_test.go`）
 - テスト用 ROM を読むときは、テストファイルからの相対パスで `test/roms/` を指す（`"../../test/roms/hello-world/hello-world.nes"`）
 
+## 既知のバグを含む現状の振る舞いを固定するテスト
+
+リファクタやライブラリ更新で振る舞いが変わっていないことを確かめるため、実機と違う振る舞い（[roadmap.md](./roadmap.md#既知の課題) の既知の課題）も、いまの振る舞いのまま期待値にしているテストがある。
+
+- そのケースには、ケース名に `(known bug)` を付けるか、直前に `// 現状の振る舞い（実機と異なる）: ...` のコメントで実機ではどうなるかを書く
+- panic する振る舞いは `recover` で受けて「panic すること」を期待値にする（例: `pkg/impl/bus_test.go` の `didPanic`）
+- バグを直すときは、そのケースの期待値を実機の振る舞いに書き換え、修正前に落ちることを確かめてから直す
+
 ## モック（golang/mock）
 
 - `github.com/golang/mock` v1.4.0 を使っている（`go.mod`）
@@ -85,6 +93,8 @@ mockgen -source=pkg/domain/pad.go        -destination=pkg/mock_domain/pad.go   -
 `pkg/domain/interfaces.go` か `pkg/domain/pad.go` の interface を変えたら、`make mock` で作り直してコミットに含める。作り直し忘れは `make check-mock`（CI でも実行）で分かる。
 
 > 注意：現在の `pkg/mock_domain/mocks.go` は古く、`Bus` に後から足された `ReadByRecorder` が入っていない（`make check-mock` で差分が出る）。`MockBus` を使う前に作り直す必要がある。
+>
+> それまでの間、`domain.Bus` が要るテストは手書きのフェイクを使う（例: `pkg/impl/ppu2_test.go` の `fakePPUBus`。`domain.Bus` を埋め込み、使うメソッドだけを実装する）。
 
 ## nestest 照合テスト（`test/it/cpu_test.go`）
 
