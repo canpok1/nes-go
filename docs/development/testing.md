@@ -7,7 +7,7 @@
 | 種類 | 置き場所 | 例 |
 |---|---|---|
 | 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `pkg/domain/rom_test.go`、`pkg/impl/component/cpuregisters_test.go` |
-| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/stage_clear_test.go`（市販 ROM で最初のステージをクリアできるか。ROM を渡したときだけ動く） |
+| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く） |
 
 テストのパッケージ名は2通りある。
 
@@ -117,7 +117,7 @@ CPU の正しさは、nestest.nes を実行した結果を、実機相当のエ�
 - `test/roms/hello-world/`（`Hello World!` を表示）と `test/roms/cpu-test/`（nestest）がある。入手先は [docs/ROMS.md](../ROMS.md)
 - `.gitignore` に `test/roms/` が入っているが、上の2つは追跡されている。新しいテスト用 ROM を足すときは `git add -f` が要る
 - 配布条件が明確な自作・テスト用 ROM だけを入れる。市販ゲームの ROM は入れない
-- 市販 ROM を使うテスト（`test/it/stage_clear_test.go`）は、ROM のパスを環境変数で受け取り、未設定なら `t.Skip` する。CI には ROM が無いので飛ばされる。手元での動かし方は [docs/ROMS.md](../ROMS.md#最初のステージのクリア)
+- **テストに必要なものはすべてリポジトリに置く。** clone しただけで `make test` が通り、何も skip されないようにする。リポジトリに無いファイル（市販ゲームの ROM など）や環境変数を前提にしたテストは書かない。手元の ROM での確認は `cmd/nes-headless` で行う（[docs/ROMS.md](../ROMS.md#市販ゲームの-rom-での動作確認)）
 
 ## Linux での実行
 

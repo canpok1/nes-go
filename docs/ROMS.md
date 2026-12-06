@@ -8,21 +8,12 @@
 
 その他のROMは、asmファイルからコンパイルすること
 
-## 最初のステージのクリア
+## 市販ゲームの ROM での動作確認
 
-市販ゲームの ROM はリポジトリに入れません。手元に用意したマッパー0の ROM（PRG-ROM 32KB・CHR-ROM 8KB）で、最初のステージをクリアできるかを次の方法で確かめます。
-
-* 入力スクリプト: `test/scripts/mapper0-stage1-clear.txt`（ボタンを押すタイミングだけを書いたもので、ROM の中身は含みません）
-* テスト: ROM のパスを環境変数 `NES_GO_STAGE_CLEAR_ROM` に入れて実行します。未設定なら飛ばします
+市販ゲームの ROM はリポジトリに入れません。それを前提にした入力スクリプトやテストも、clone しただけでは動かせないのでリポジトリに置きません。手元の ROM で確かめるときは、入力スクリプトを手元に用意して `cmd/nes-headless` で動かします（使い方は [contributing.md](./development/contributing.md#実-rom-での動作確認ヘッドレス)）。
 
 ```bash
-NES_GO_STAGE_CLEAR_ROM=<ROMファイルのパス> go test ./test/it/ -run TestStageClear -v
-```
-
-* 画面で確かめるときは `cmd/nes-headless` で PNG を保存します（ゴールは 1830 フレーム前後、次のステージの開始画面は 2600 フレーム前後）
-
-```bash
-go run ./cmd/nes-headless -input test/scripts/mapper0-stage1-clear.txt -shots 1830,2600 -out /tmp/shots <ROMファイルのパス>
+go run ./cmd/nes-headless -input <手元の入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>
 ```
 
 ## asmファイルからの作成方法
