@@ -19,6 +19,8 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 | パッケージ構成・依存方向・実行フロー | [docs/development/architecture.md](../docs/development/architecture.md) |
 | コーディング規約（エラー・ログ・命名・CPU 命令の追加） | [docs/development/coding-rules.md](../docs/development/coding-rules.md) |
 | テストの書き方（テーブル駆動・gomock・nestest 照合） | [docs/development/testing.md](../docs/development/testing.md) |
+| 自己レビューと PR を出すときのルール | [docs/development/review.md](../docs/development/review.md) |
+| レビューの観点（重要度・報告しないもの・ルールと NES の仕様の観点） | [REVIEW.md](../REVIEW.md) |
 | 現在の方針・既知の課題 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
 | テスト用 ROM | [docs/ROMS.md](../docs/ROMS.md) |
 
@@ -28,6 +30,11 @@ nes-go は Go で書かれた NES（ファミコン）エミュレータ。現�
 - nestest 照合テスト（`test/it/cpu_test.go`）が通らなくなる変更はしない。`domain.Recorder` の出力形式はこのテストの前提なので変えない
 - `.go` を変更したら、コミット前に `make check` と `make test` を通す（[contributing.md](../docs/development/contributing.md)）。レイヤー間の依存ルールや使ってはいけない関数は golangci-lint で検査している
 - master に直接コミットしない（フックで止まる）。作業ブランチを切って PR を出す
+- PR はドラフトで作り、`/self-review` で自己レビューして指摘に対応し、PR作成者向けチェックリストをすべてチェックしてからドラフトを解除する（[review.md](../docs/development/review.md)）。チェックが残ったまま解除すると CI が失敗してドラフトに戻る
+
+## レビュー
+
+- 変更をレビューするとき（`/code-review` を含む）は、[REVIEW.md](../REVIEW.md) の観点・重要度・報告しないものに従う
 
 ## GitHub の Issue と PR
 

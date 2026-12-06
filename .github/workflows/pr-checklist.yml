@@ -1,0 +1,63 @@
+name: pr-checklist
+
+# PR 本文の「PR作成者向けチェックリスト」がすべてチェックされているかを確かめる（docs/development/review.md）。
+# - ドラフトの PR は確かめない（作業中はチェックが残っていてよい）
+# - ドラフトでない PR にチェックが残っていたら、失敗させたうえで PR をドラフトに戻す
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  checklist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip draft
+        if: github.event.pull_request.draft
+        run: echo "ドラフトの PR なのでチェックリストは確かめません"
+
+      - name: Verify checklist
+        id: verify
+        if: ${{ !github.event.pull_request.draft }}
+        run: |
+          # 本文は信頼できない入力なので、式展開せずイベントのファイルから読む
+          body=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | tr -d '\r')
+
+          # 「## PR作成者向けチェックリスト」から次の「## 」見出しまでを取り出す
+          section=$(printf '%s\n' "$body" | awk '
+            /^## / { insec = ($0 ~ /^## PR作成者向けチェックリスト/); next }
+            insec { print }
+          ')
+
+          if [ -z "$(printf '%s\n' "$section" | grep -E '^\s*- \[[ xX]\]' || true)" ]; then
+            echo "::error::PR 本文に「## PR作成者向けチェックリスト」がありません。.github/pull_request_template.md の項目を貼ってください"
+            exit 1
+          fi
+
+          unchecked=$(printf '%s\n' "$section" | grep -E '^\s*- \[ \]' || true)
+          if [ -n "$unchecked" ]; then
+            echo "::error::PR作成者向けチェックリストに未チェックの項目があります。すべてチェックするまで PR はドラフトにしてください"
+            printf '%s\n' "$unchecked"
+            exit 1
+          fi
+
+          echo "チェックリストはすべてチェック済みです"
+
+      # チェックが残ったままレビュー待ちになった PR をドラフトに戻す
+      - name: Convert back to draft
+        if: failure() && steps.verify.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NODE_ID: ${{ github.event.pull_request.node_id }}
+        run: |
+          gh api graphql \
+            -f query='mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }' \
+            -f id="$PR_NODE_ID"
+          echo "::notice::PR をドラフトに戻しました"

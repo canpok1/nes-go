@@ -71,12 +71,13 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 
 ## CI
 
-`.github/workflows/` に2つある。どちらも全ブランチの push で動く。
+`.github/workflows/` に3つある。
 
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
-| `test.yml` | ubuntu-latest | `make check-fmt` → `go vet ./...` → `make lint` → `make check-mock`（いまは警告のみ）→ `make check-tidy`（いまは警告のみ）→ `make test` |
-| `release.yml` | macos-latest | GoReleaser。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
+| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock`（いまは警告のみ）→ `make check-tidy`（いまは警告のみ）→ `make test` |
+| `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の「PR作成者向けチェックリスト」がすべてチェックされているか確かめる。残っていれば失敗させ、PR をドラフトに戻す（[review.md](./review.md)） |
+| `release.yml` | macos-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
 
 - `test.yml` は `new-from-rev` のために `fetch-depth: 0` で全履歴を取得している
 - macOS 向けは amd64 のみ（`.goreleaser.yaml`）。ebiten v1.10.2 は darwin/arm64 でビルドできないため。Apple Silicon では Rosetta 2 で動かす
@@ -94,7 +95,8 @@ git push origin v0.1.0
 ## ブランチと PR
 
 - デフォルトブランチは `master`
-- 作業ブランチを切って PR を出し、`master` へマージする（PR #1・#2 はこの形で、スカッシュマージによりコミットの件名に `(#番号)` が付いている）
+- 作業ブランチを切って PR を出し、`master` へマージする（スカッシュマージで、コミットの件名に `(#番号)` が付く）
+- PR はドラフトで作り、自己レビューと「PR作成者向けチェックリスト」をすべて済ませてからドラフトを解除する（[review.md](./review.md)）
 
 ## コミットメッセージ
 
