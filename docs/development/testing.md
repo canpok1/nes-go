@@ -1,0 +1,112 @@
+# テストの書き方
+
+現行のテストから読み取れる書き方をまとめたもの。推測で補ったものは「推測」と明記する。
+
+## テストの種類と置き場所
+
+| 種類 | 置き場所 | 例 |
+|---|---|---|
+| 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `pkg/domain/rom_test.go`、`pkg/impl/component/cpuregisters_test.go` |
+| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合） |
+
+テストのパッケージ名は2通りある。
+
+- `pkg/domain` は同じパッケージ（`package domain`）。非公開関数の `parseINESHeader` を直接テストしている
+- `pkg/impl/component` は外部テストパッケージ（`package component_test`）。公開 API だけを使う
+
+（推測）非公開関数を直接確かめたいときは同じパッケージ、そうでなければ `_test` パッケージ、という使い分けと読める。新しく書くときは、同じディレクトリの既存テストに合わせる。
+
+## 単体テストはテーブル駆動で書く
+
+既存の単体テストはすべてこの形。
+
+```go
+func TestCPUStatusRegisterUpdateN(t *testing.T) {
+	tests := []struct {
+		name string
+		ans  byte
+		want bool
+	}{
+		{
+			name: "When ans is 0x80, Negative is true",
+			ans:  0x80,
+			want: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			r := component.NewCPUStatusRegister()
+			r.UpdateN(test.ans)
+			got := r.Negative
+			if got != test.want {
+				t.Errorf("wrong parameter\nwant:%v\ngot :%v", test.want, got)
+			}
+		})
+	}
+}
+```
+
+- ケースの `name` は英語で `when <条件>, <期待する結果>` の形（例: `"when rom is too short, return error"`）
+- 失敗メッセージは `wrong ...` のあとに改行区切りで `got` と `want` を並べる
+- 構造体の比較は `reflect.DeepEqual`、値の表示は `%#v`
+- エラーを期待するケースは、期待するエラーを作る関数（`makeWantErr func() error`）をケースに持たせ、`err.Error()` の文字列を比べている（`rom_test.go`）
+- テスト用 ROM を読むときは、テストファイルからの相対パスで `test/roms/` を指す（`"../../test/roms/hello-world/hello-world.nes"`）
+
+## モック（golang/mock）
+
+- `github.com/golang/mock` v1.4.0 を使っている（`go.mod`）
+- モックは `pkg/mock_domain/` にあり、MockGen で `pkg/domain` の interface から生成したもの。手で編集しない
+- 使っているのは今のところ `test/it/cpu_test.go` だけで、`Renderer` と `Pad` をモックにしている
+
+```go
+ctrl := gomock.NewController(t)
+defer ctrl.Finish()
+
+mRenderer := mock_domain.NewMockRenderer(ctrl)
+mRenderer.EXPECT().Run().AnyTimes()
+```
+
+### モックの作り直し
+
+生成コマンドはリポジトリに残っていないが、生成ファイルの先頭の `Source:` 行から次のコマンドと分かる。v1.4.0 の mockgen で `pkg/mock_domain/pad.go` が完全に一致することを確認した。
+
+```bash
+go install github.com/golang/mock/mockgen@v1.4.0
+mockgen -source=pkg/domain/interfaces.go -destination=pkg/mock_domain/mocks.go -package=mock_domain
+mockgen -source=pkg/domain/pad.go        -destination=pkg/mock_domain/pad.go   -package=mock_domain
+```
+
+`pkg/domain/interfaces.go` か `pkg/domain/pad.go` の interface を変えたら、このコマンドで作り直してコミットに含める。
+
+> 注意：現在の `pkg/mock_domain/mocks.go` は古く、`Bus` に後から足された `ReadByRecorder` が入っていない（上のコマンドで作り直すと差分が出る）。`MockBus` を使う前に作り直す必要がある。
+
+## nestest 照合テスト（`test/it/cpu_test.go`）
+
+CPU の正しさは、nestest.nes を実行した結果を、実機相当のエミュレータが出した `test/roms/cpu-test/nestest.log` と1行ずつ比べて確かめている（約9000行）。
+
+- `impl.NewCPU(&firstPC)` で PC を `$C000` から始める（nestest の自動テストモード）
+- `nes.Run1Cycle()` を1回呼ぶごとに1命令進み、`recorder.String()` を nestest.log の対応する行と比べる
+- 比べ方
+  - 0〜64 文字目（PC・オペランド・逆アセンブル・A/X/Y）は完全一致
+  - P レジスタ（65〜66 文字目）はビット4・5（B フラグ相当）を無視して比べる（`& 0xCF`）
+  - 67 文字目以降（SP・PPU の dot / scanline・CYC）は完全一致
+- 最初に不一致になった行でテストを止め、行番号と got / want の全文を出す
+
+このテストがあるので、次を守る。
+
+- CPU 命令・Bus・PPU のタイミングを変えたら、必ずこのテストを通す
+- `domain.Recorder` の出力形式（桁位置）を変えない
+- 各命令の `Execute` で `recorder` の各フィールドを正しく設定する（設定漏れは逆アセンブル列の不一致として出る）
+
+ログレベルが `LevelDebug` で、`Run1Cycle` が1命令ごとに実行ログを出すため、`go test -v` だと出力が非常に多い。
+
+## テスト用 ROM
+
+- `test/roms/hello-world/`（`Hello World!` を表示）と `test/roms/cpu-test/`（nestest）がある。入手先は [docs/ROMS.md](../ROMS.md)
+- `.gitignore` に `test/roms/` が入っているが、上の2つは追跡されている。新しいテスト用 ROM を足すときは `git add -f` が要る
+- 配布条件が明確な自作・テスト用 ROM だけを入れる。市販ゲームの ROM は入れない
+
+## Linux での実行
+
+ebiten v1 の都合で、`pkg/impl` を import するテストは画面が無いと起動できない。Linux では `xvfb-run -a go test ./...` で実行する（[contributing.md](./contributing.md)）。

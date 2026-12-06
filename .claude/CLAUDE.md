@@ -1,0 +1,34 @@
+- 日本語で回答してください。
+
+## プロジェクト概要
+
+nes-go は Go で書かれた NES（ファミコン）エミュレータ。現在の目標は **スーパーマリオブラザーズがプレイできること**。
+進め方と既知の課題は [docs/development/roadmap.md](../docs/development/roadmap.md) を参照する。
+
+## CLAUDE.md の方針
+
+- このファイルはできるだけシンプルに保つ
+- 詳細なルールは `docs/development/` に置き、ここからリンクする
+- 特定のファイルを編集するときだけ必要なルールは `.claude/rules/` に置く（`paths` に一致するファイルを扱うときに読み込まれる）
+
+## 参照するドキュメント
+
+| 内容 | ドキュメント |
+|---|---|
+| よく使うコマンド・CI・ブランチとコミット | [docs/development/contributing.md](../docs/development/contributing.md) |
+| パッケージ構成・依存方向・実行フロー | [docs/development/architecture.md](../docs/development/architecture.md) |
+| コーディング規約（エラー・ログ・命名・CPU 命令の追加） | [docs/development/coding-rules.md](../docs/development/coding-rules.md) |
+| テストの書き方（テーブル駆動・gomock・nestest 照合） | [docs/development/testing.md](../docs/development/testing.md) |
+| 現在の方針・既知の課題 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
+| テスト用 ROM | [docs/ROMS.md](../docs/ROMS.md) |
+
+## 守ること
+
+- 市販ゲームの ROM（スーパーマリオなど）はリポジトリに入れない。テストやドキュメントにも中身を貼らない
+- nestest 照合テスト（`test/it/cpu_test.go`）が通らなくなる変更はしない。`domain.Recorder` の出力形式はこのテストの前提なので変えない
+- `.go` を変更したら、コミット前に `gofmt -l .` と `go vet ./...` とテストを通す（[contributing.md](../docs/development/contributing.md)）
+
+## GitHub の Issue と PR
+
+- Issue・PR・コメントの本文は日本語で書く
+- 作成後に、レイアウト崩れなどの不備がないか確認する

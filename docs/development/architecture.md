@@ -1,0 +1,71 @@
+# パッケージ構成と依存方向
+
+このドキュメントは、現行コード（`master`）から読み取れる構成をまとめたもの。読み取れない部分は「推測」と明記する。
+
+## パッケージ構成
+
+```
+cmd/nes-go/           本体。引数の ROM を読み、ebiten のウィンドウで動かす
+cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
+pkg/domain/           NES 全体のループ（NES 構造体）、interface 定義、iNES ヘッダの解析、VRAM、
+                      定数表（オペコード表・パレット）、実行ログ（Recorder）
+pkg/impl/             domain の interface の実装
+  bus.go              CPU / PPU から見たメモリマップ
+  cpu.go              CPU（命令のフェッチ・デコード、NMI / IRQ）
+  ppu2.go             現行の PPU（ドット単位）
+  ppu.go              旧 PPU。どこからも使われていない（NewPPU の呼び出し元が無い）
+  renderer.go         ebiten による描画
+  pad.go              ebiten のキー入力によるパッド
+pkg/impl/component/   CPU / PPU の内部部品（レジスタ、PPU 内部レジスタ v/t/x/w、シフトレジスタ、OAM、
+                      BG / スプライトの制御）
+pkg/impl/instruction/ CPU 命令。1命令1ファイル
+pkg/log/              ログ出力（レベル付き、printf 形式）
+pkg/mock_domain/      MockGen で生成した domain の interface のモック
+test/it/              結合テスト（nestest の実行ログ照合）
+test/roms/            テスト用 ROM（hello-world、nestest）
+```
+
+## 依存方向
+
+import 文から読み取れる依存は次のとおり。
+
+```
+cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/component ──→ pkg/domain ──→ pkg/log
+                 └──────────────────────────────→ pkg/impl/component
+```
+
+- `pkg/domain` は標準ライブラリ・`golang.org/x/xerrors`・`pkg/log` だけに依存している。ebiten にも `pkg/impl` にも依存しない
+- `pkg/impl/component` は `pkg/domain` だけに依存している
+- ebiten を import しているのは `pkg/impl/renderer.go`・`pkg/impl/pad.go`・`cmd/*` だけ
+
+この形を崩さない。特に次は入れない。
+
+- `pkg/domain` から `pkg/impl` 配下や ebiten への import
+- `pkg/impl/component` や `pkg/impl/instruction` から ebiten への import
+
+（推測）ebiten v2 への移行や、描画・入力のコアからの分離を見据えると、ebiten を触るファイルを増やさないことが重要になる。
+
+## 各パッケージの置き場所の目安
+
+| パッケージ | 置くもの |
+|---|---|
+| `pkg/domain` | 複数の実装から使う型と定数（`Address`、`Mnemonic`、`AddressingMode`、`OpcodeProps`、`Screen`、`Palette` など）、interface（`CPU`・`PPU`・`Bus`・`Renderer`・`Pad`）、ハードウェアに依存しないロジック（iNES ヘッダ解析、座標変換） |
+| `pkg/impl` | interface の実装本体。コンストラクタは `NewCPU`・`NewBus`・`NewPPU2` のように **domain の interface 型を返す** |
+| `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
+| `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
+
+## 実行フロー
+
+1. `cmd/nes-go/main.go` が `Bus`・`CPU`・`PPU`・`Renderer`・`Pad` を組み立てて `domain.NES` に渡す（設定は `main.go` 冒頭の定数。コマンドラインフラグは無い）
+2. `NES.Setup` が ROM を読み、`Bus.Setup` で各部品をつなぐ
+3. `NES.Run` は goroutine で `Run1Cycle` を回し続け、メインの goroutine は `Renderer.Run`（ebiten のループ）になる
+4. `Run1Cycle` は **CPU 1命令** 単位で進む。前の命令のサイクル数 × 3 だけ PPU を進める（命令粒度の同期で、サイクル単位ではない）
+5. PPU が scanline 240 に達すると `Screen` を返し、描画する。パッドの状態もこのとき（1フレームに1回）読む
+6. NMI は PPU → `Bus.SendNMI` → `CPU.ReceiveNMI` の立ち上がりで発火する
+
+## 実行ログ（Recorder）
+
+`domain.Recorder` は CPU が1命令実行するたびに PC・オペランド・ニーモニック・レジスタ・PPU の dot / scanline・サイクル数を記録し、`String()` で nestest.log と同じ形式の1行を返す。
+
+- nestest 照合テストはこの文字列を nestest.log と比べている。**形式を変えるとテストが壊れる**
+- 各命令の `Execute` は `recorder.Mnemonic`・`Documented`・`AddressingMode`・`Data`（読み書きした値）を設定する責任を持つ
