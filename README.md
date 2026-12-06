@@ -2,7 +2,8 @@
 
 ## macOS で動かす（ビルド済みバイナリ）
 
-[Releases](https://github.com/canpok1/nes-go/releases) から `nes-go_<version>_macos_universal.tar.gz` をダウンロードして展開します（Apple Silicon / Intel 共通）。
+[Releases](https://github.com/canpok1/nes-go/releases) から `nes-go_<version>_macos_x86_64.tar.gz` をダウンロードして展開します。
+Intel 向けのバイナリですが、Apple Silicon の Mac でも Rosetta 2 で動きます（初回起動時に Rosetta のインストールを求められることがあります）。
 署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
 
 ```
