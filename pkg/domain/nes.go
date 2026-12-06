@@ -23,13 +23,27 @@ type NES struct {
 	cpuBeforeCycle int
 }
 
-// Setup ...
+// Setup ... パス p の ROM を読んで部品をつなぐ
 func (n *NES) Setup(p string) error {
 	rom, err := FetchROM(p)
 	if err != nil {
 		return fmt.Errorf(": %w", err)
 	}
+	n.setup(rom)
+	return nil
+}
 
+// SetupROM ... ROM の中身（iNES 形式のバイト列）から部品をつなぐ。ファイルを開けない環境（ブラウザ）で使う
+func (n *NES) SetupROM(data []byte) error {
+	rom, err := ParseROM(data)
+	if err != nil {
+		return fmt.Errorf(": %w", err)
+	}
+	n.setup(rom)
+	return nil
+}
+
+func (n *NES) setup(rom *ROM) {
 	vram := NewVRAM()
 
 	n.Bus.Setup(rom, n.PPU, n.CPU, n.APU, vram, n.Pad1, n.Pad2)
@@ -44,18 +58,20 @@ func (n *NES) Setup(p string) error {
 	n.PPU.SetRecorder(n.Recorder)
 
 	n.ppuDelayCycle = 7
-
-	return nil
 }
 
 // Run1Cycle ...
 func (n *NES) Run1Cycle() error {
-	defer func() {
-		// Recorder.String() は重いので、Debug のログを出すときだけ作る
-		if log.IsEnabled(log.LevelDebug) {
-			log.Debug("%s", n.Recorder.String())
-		}
-	}()
+	// 毎命令呼ぶので defer を使わない（ブラウザの WebAssembly では defer の負担が大きいため）
+	err := n.run1Cycle()
+	// Recorder.String() は重いので、Debug のログを出すときだけ作る
+	if log.IsEnabled(log.LevelDebug) {
+		log.Debug("%s", n.Recorder.String())
+	}
+	return err
+}
+
+func (n *NES) run1Cycle() error {
 
 	if n.ppuDelayCycle <= 0 {
 		screen, err := n.PPU.Run(n.cpuBeforeCycle * 3)

@@ -373,10 +373,14 @@ func (p *PPU2) nextDot() {
 
 // Run ... 指定サイクル数だけ実行
 func (p *PPU2) Run(cycle int) (*domain.Screen, error) {
-	defer func() {
-		p.recorder.Dot = p.dot
-		p.recorder.Scanline = p.scanline
-	}()
+	// 毎命令呼ぶので defer を使わない（ブラウザの WebAssembly では defer の負担が大きいため）
+	screen, err := p.run(cycle)
+	p.recorder.Dot = p.dot
+	p.recorder.Scanline = p.scanline
+	return screen, err
+}
+
+func (p *PPU2) run(cycle int) (*domain.Screen, error) {
 
 	// post-render line に入ったフレームだけ1回返す。
 	// OAMDMA の停止などで cycle が大きいと、1回の呼び出しの中で

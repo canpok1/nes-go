@@ -99,11 +99,12 @@ func (c *CPU) Run() (int, error) {
 	}
 
 	c.executeLog.PC = c.registers.PC
-	c.executeLog.FetchedValue = nil
+	// 命令ごとに作り直さず、確保済みの領域を使い回す（ブラウザの WebAssembly でも実機の速さで動かすため、割り当てを減らす）
+	c.executeLog.FetchedValue = c.executeLog.FetchedValue[:0]
 	c.executeLog.Mnemonic = domain.NOP
 	c.executeLog.Documented = false
 	c.executeLog.AddressingMode = domain.Implied
-	c.executeLog.Address = nil
+	c.executeLog.Address = c.executeLog.Address[:0]
 	c.executeLog.Data = nil
 	c.executeLog.A = c.registers.A
 	c.executeLog.X = c.registers.X
@@ -146,7 +147,7 @@ func (c *CPU) Run() (int, error) {
 		return 0, fmt.Errorf(": %w", err)
 	}
 
-	instruction := c.iFactory.Make(ocp)
+	instruction := c.iFactory.Get(oc, ocp)
 
 	// （必要であれば）オペランドをフェッチ（PCをインクリメント）
 	op, err := instruction.FetchAsOperand()
@@ -164,13 +165,21 @@ func (c *CPU) Run() (int, error) {
 	return cycle + c.bus.TakeStallCycles(), nil
 }
 
-// decodeOpcode ...
+// opcodeTable ... domain.OpcodeProps をオペコードで引ける配列にしたもの。命令ごとに map を引いて値をコピーしないため
+var opcodeTable = func() (t [256]*domain.OpcodeProp) {
+	for o, p := range domain.OpcodeProps {
+		t[o] = &p
+	}
+	return t
+}()
+
+// decodeOpcode ... 返す OpcodeProp は共有しているので書き換えない
 func decodeOpcode(o domain.Opcode) (*domain.OpcodeProp, error) {
-	if p, ok := domain.OpcodeProps[o]; ok {
+	if p := opcodeTable[o]; p != nil {
 		if log.IsEnabled(log.LevelTrace) {
-			log.Trace("begin[opcode=%#v] => %#v", o, p)
+			log.Trace("begin[opcode=%#v] => %#v", o, *p)
 		}
-		return &p, nil
+		return p, nil
 	}
 	log.Trace("begin[%#v] => not found", o)
 	return nil, fmt.Errorf("opcode is not support; opcode: %#v", o)
