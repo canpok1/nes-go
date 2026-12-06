@@ -143,7 +143,7 @@ func (l *Launcher) MenuVisible() bool {
 	return l.visible
 }
 
-// QuitRequested ... メニューで「Quit」を選んだか
+// QuitRequested ... メニューで「終了」を選んだか
 func (l *Launcher) QuitRequested() bool {
 	return l.quit
 }
@@ -199,7 +199,7 @@ func (l *Launcher) open(romPath string, script *headless.Script) error {
 	if l.opts.Browser != nil {
 		data, err := l.opts.Browser.Storage.ReadFile(romPath)
 		if err != nil {
-			l.message = fmt.Sprintf("Failed to open %v: %v", filepath.Base(romPath), err)
+			l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(romPath), err)
 			if errors.Is(err, fs.ErrNotExist) {
 				l.config.RemoveRecent(romPath)
 				l.saveConfig()
@@ -218,7 +218,7 @@ func (l *Launcher) open(romPath string, script *headless.Script) error {
 	s := newSession(romPath)
 	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
 	if err := m.Setup(romPath); err != nil {
-		l.message = fmt.Sprintf("Failed to open %v: %v", filepath.Base(romPath), err)
+		l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(romPath), err)
 		if _, statErr := os.Stat(romPath); os.IsNotExist(statErr) {
 			l.config.RemoveRecent(romPath)
 			l.saveConfig()
@@ -236,7 +236,7 @@ func (l *Launcher) openData(name string, data []byte, script *headless.Script, a
 	s.romData = data
 	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
 	if err := m.SetupROM(data); err != nil {
-		l.message = fmt.Sprintf("Failed to open %v: %v", filepath.Base(name), err)
+		l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(name), err)
 		l.showMenu()
 		return fmt.Errorf("failed to open rom; name: %v: %w", name, err)
 	}
@@ -279,7 +279,7 @@ func (l *Launcher) Update() {
 	name := filepath.Base(l.session.romPath)
 	l.session = nil
 	if err != nil {
-		l.message = fmt.Sprintf("%v stopped: %v", name, err)
+		l.message = fmt.Sprintf("%v が止まりました: %v", name, err)
 	}
 	l.showMenu()
 }
@@ -348,7 +348,7 @@ func (l *Launcher) Drop(paths []string) {
 	for _, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {
-			l.message = fmt.Sprintf("Failed to open %v: %v", filepath.Base(p), err)
+			l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(p), err)
 			l.showMenu()
 			return
 		}
@@ -368,7 +368,7 @@ func (l *Launcher) Drop(paths []string) {
 	}
 	if script != "" {
 		if l.session == nil {
-			l.message = fmt.Sprintf("Open a ROM before playing an input script (%v)", filepath.Base(script))
+			l.message = fmt.Sprintf("入力スクリプト（%v）を再生する前に ROM を開いてください", filepath.Base(script))
 			l.showMenu()
 			return
 		}
@@ -377,7 +377,7 @@ func (l *Launcher) Drop(paths []string) {
 		return
 	}
 	if len(paths) > 0 {
-		l.message = fmt.Sprintf("Unsupported file: %v (drop a %v file, a folder or a %v input script)", filepath.Base(paths[0]), ROMExt, ScriptExt)
+		l.message = fmt.Sprintf("%v は開けません（%v ファイル・フォルダ・%v の入力スクリプトを落としてください）", filepath.Base(paths[0]), ROMExt, ScriptExt)
 		l.showMenu()
 	}
 }
@@ -418,9 +418,9 @@ func (l *Launcher) View(rows int) View {
 		v.Items = append(v.Items, it.label)
 	}
 	if len(l.pages) == 1 && l.session == nil {
-		v.Hint = fmt.Sprintf("Drop a %v file (or a folder of ROMs) onto this window, or choose below.", ROMExt)
+		v.Hint = fmt.Sprintf("%v ファイルかフォルダを落とすか、下から選んでください", ROMExt)
 		if l.opts.Browser != nil {
-			v.Hint = fmt.Sprintf("Drop a %v file onto this page, or choose below.", ROMExt)
+			v.Hint = fmt.Sprintf("%v ファイルをこのページに落とすか、下から選んでください", ROMExt)
 		}
 	}
 	return v
@@ -549,39 +549,39 @@ func (l *Launcher) mainPage() *page {
 		p.title = "nes-go"
 		if l.session != nil {
 			p.title = "nes-go - " + filepath.Base(l.session.romPath)
-			p.add("Resume", l.hideMenu)
-			p.add("Power cycle (restart this ROM)", func() { _ = l.reopen(nil) })
+			p.add("ゲームに戻る", l.hideMenu)
+			p.add("電源を入れ直す（この ROM を最初から動かす）", func() { _ = l.reopen(nil) })
 			if playing, frame, total := l.pad.Progress(); playing {
-				p.add(fmt.Sprintf("Stop input script (%v/%v)", frame, total), func() {
+				p.add(fmt.Sprintf("入力スクリプトを止める（%v/%v）", frame, total), func() {
 					l.StopScript()
 					l.hideMenu()
 				})
 			}
 			if l.opts.Browser != nil {
-				p.add("Play input script file...", func() { l.opts.Browser.PickFile(ScriptExt) })
+				p.add("入力スクリプトのファイルを選んで再生する...", func() { l.opts.Browser.PickFile(ScriptExt) })
 			} else {
-				p.add("Play input script...", func() { l.push(l.scriptsPage()) })
+				p.add("入力スクリプトを再生する...", func() { l.push(l.scriptsPage()) })
 			}
 		}
 		if len(l.config.RecentROMs) > 0 {
-			p.add("Recent ROMs", func() { l.push(l.recentPage()) })
+			p.add("最近使った ROM", func() { l.push(l.recentPage()) })
 		}
 		if l.opts.Browser != nil {
 			// ブラウザではフォルダをたどれず、アプリを終えることもない
-			p.add("Open ROM file...", func() { l.opts.Browser.PickFile(ROMExt) })
+			p.add("ROM ファイルを選んで開く...", func() { l.opts.Browser.PickFile(ROMExt) })
 			return
 		}
 		if l.config.ROMDir != "" {
-			p.add("ROM folder: "+l.config.ROMDir, func() { l.push(l.folderPage()) })
+			p.add("ROM のフォルダ: "+l.config.ROMDir, func() { l.push(l.folderPage()) })
 		}
-		p.add("Browse files...", func() { l.push(l.browsePage(l.browseStart(), browseROM)) })
-		p.add("Quit", func() { l.quit = true })
+		p.add("フォルダをたどって選ぶ...", func() { l.push(l.browsePage(l.browseStart(), browseROM)) })
+		p.add("終了", func() { l.quit = true })
 	}}
 }
 
 func (l *Launcher) recentPage() *page {
 	return &page{build: func(p *page) {
-		p.title = "Recent ROMs"
+		p.title = "最近使った ROM"
 		for _, path := range l.config.RecentROMs {
 			label := filepath.Base(path) + "  (" + filepath.Dir(path) + ")"
 			if l.opts.Browser != nil {
@@ -590,7 +590,7 @@ func (l *Launcher) recentPage() *page {
 			p.add(label, l.openAction(path))
 		}
 		if len(l.config.RecentROMs) == 0 {
-			p.add("(none)", nil)
+			p.add("（なし）", nil)
 		}
 	}}
 }
@@ -598,18 +598,18 @@ func (l *Launcher) recentPage() *page {
 func (l *Launcher) folderPage() *page {
 	return &page{build: func(p *page) {
 		dir := l.config.ROMDir
-		p.title = "ROM folder: " + dir
-		p.add("[Change folder...]", func() { l.push(l.browsePage(dir, browseROM)) })
+		p.title = "ROM のフォルダ: " + dir
+		p.add("[フォルダを変える...]", func() { l.push(l.browsePage(dir, browseROM)) })
 		files, err := ListFiles(dir, ROMExt)
 		if err != nil {
-			p.add(fmt.Sprintf("(cannot read: %v)", err), nil)
+			p.add(fmt.Sprintf("（読めません: %v）", err), nil)
 			return
 		}
 		for _, f := range files {
 			p.add(f.Name, l.openAction(f.Path))
 		}
 		if len(files) == 0 {
-			p.add(fmt.Sprintf("(no %v files)", ROMExt), nil)
+			p.add(fmt.Sprintf("（%v ファイルがありません）", ROMExt), nil)
 		}
 	}}
 }
@@ -629,10 +629,10 @@ func (l *Launcher) browsePage(dir string, kind browseKind) *page {
 		if kind == browseScript {
 			ext = ScriptExt
 		} else {
-			p.add("[Use this folder as the ROM folder]", func() {
+			p.add("[このフォルダを ROM のフォルダにする]", func() {
 				l.setROMDir(dir)
 				l.back()
-				// 「ROM folder」の画面から来たときはその画面に、メインの画面から来たときは新しく出す ROM の一覧に移る
+				// 「ROM のフォルダ」の画面から来たときはその画面に、メインの画面から来たときは新しく出す ROM の一覧に移る
 				if len(l.pages) > 1 {
 					return
 				}
@@ -644,7 +644,7 @@ func (l *Launcher) browsePage(dir string, kind browseKind) *page {
 		}
 		ents, err := ListDir(dir, ext)
 		if err != nil {
-			p.add(fmt.Sprintf("(cannot read: %v)", err), nil)
+			p.add(fmt.Sprintf("（読めません: %v）", err), nil)
 			return
 		}
 		for _, e := range ents {
@@ -666,11 +666,11 @@ func (l *Launcher) browsePage(dir string, kind browseKind) *page {
 func (l *Launcher) scriptsPage() *page {
 	return &page{build: func(p *page) {
 		dir := filepath.Dir(l.ROMPath())
-		p.title = "Input scripts: " + dir
-		p.add("[Browse...]", func() { l.push(l.browsePage(dir, browseScript)) })
+		p.title = "入力スクリプト: " + dir
+		p.add("[フォルダをたどって選ぶ...]", func() { l.push(l.browsePage(dir, browseScript)) })
 		files, err := ListFiles(dir, ScriptExt)
 		if err != nil {
-			p.add(fmt.Sprintf("(cannot read: %v)", err), nil)
+			p.add(fmt.Sprintf("（読めません: %v）", err), nil)
 			return
 		}
 		for _, f := range files {
@@ -678,7 +678,7 @@ func (l *Launcher) scriptsPage() *page {
 			p.add(f.Name, func() { l.push(l.scriptFileChoicePage(path)) })
 		}
 		if len(files) == 0 {
-			p.add(fmt.Sprintf("(no %v files)", ScriptExt), nil)
+			p.add(fmt.Sprintf("（%v ファイルがありません）", ScriptExt), nil)
 		}
 	}}
 }
@@ -694,26 +694,26 @@ func (l *Launcher) scriptChoicePage(name string, load func() (*headless.Script, 
 	return &page{build: func(p *page) {
 		script, err := load()
 		if err != nil {
-			p.title = "Cannot read " + name
-			p.add(fmt.Sprintf("(%v)", err), nil)
-			p.add("Cancel", l.back)
+			p.title = name + " を読めません"
+			p.add(fmt.Sprintf("（%v）", err), nil)
+			p.add("キャンセル", l.back)
 			return
 		}
-		p.title = fmt.Sprintf("Play %v (%v frames)", name, script.TotalFrames())
+		p.title = fmt.Sprintf("%v を再生する（%v フレーム）", name, script.TotalFrames())
 		play := func(fromPowerOn bool) func() {
 			return func() {
 				l.message = ""
 				if err := l.PlayScript(script, fromPowerOn); err != nil {
 					// ROM を開き直せなかったときは open が出したメッセージを残す
 					if l.message == "" {
-						l.message = fmt.Sprintf("Failed to play %v: %v", name, err)
+						l.message = fmt.Sprintf("%v を再生できませんでした: %v", name, err)
 					}
 					log.Warn("%v", err)
 				}
 			}
 		}
-		p.add("From power-on (restart the ROM, then play)", play(true))
-		p.add("From now (continue the game)", play(false))
-		p.add("Cancel", l.back)
+		p.add("電源を入れたところから（ROM を最初から動かして再生）", play(true))
+		p.add("いまから（ゲームの続きで再生）", play(false))
+		p.add("キャンセル", l.back)
 	}}
 }

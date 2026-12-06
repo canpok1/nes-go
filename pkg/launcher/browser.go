@@ -64,7 +64,7 @@ func (l *Launcher) DropFiles(files []File) {
 	}
 	if script != nil {
 		if l.session == nil {
-			l.message = fmt.Sprintf("Open a ROM before playing an input script (%v)", script.Name)
+			l.message = fmt.Sprintf("入力スクリプト（%v）を再生する前に ROM を開いてください", script.Name)
 			l.showMenu()
 			return
 		}
@@ -80,7 +80,7 @@ func (l *Launcher) DropFiles(files []File) {
 		return
 	}
 	if len(files) > 0 {
-		l.message = fmt.Sprintf("Unsupported file: %v (drop a %v file or a %v input script)", files[0].Name, ROMExt, ScriptExt)
+		l.message = fmt.Sprintf("%v は開けません（%v ファイルか %v の入力スクリプトを落としてください）", files[0].Name, ROMExt, ScriptExt)
 		l.showMenu()
 	}
 }

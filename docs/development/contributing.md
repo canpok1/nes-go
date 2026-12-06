@@ -72,7 +72,7 @@ python3 -m http.server -d build/web 8000   # http://localhost:8000/ を開く（
 
 デスクトップ版との違いは `cmd/nes-go/platform_js.go`・`pkg/frontend/*_js.go`・`launcher.BrowserOptions` にまとめてある。
 
-- ブラウザはファイルをパスで開けないので、ROM と入力スクリプトはドラッグ&ドロップかファイルを選ぶ画面で中身を受け取る（`Launcher.DropFiles`）。フォルダをたどる画面・ROM のフォルダ・Quit は出さない
+- ブラウザはファイルをパスで開けないので、ROM と入力スクリプトはドラッグ&ドロップかファイルを選ぶ画面で中身を受け取る（`Launcher.DropFiles`）。フォルダをたどる画面・ROM のフォルダ・「終了」は出さない
 - 設定と最近使った ROM の中身は localStorage（キーは `nes-go/` で始まる）に置く。入りきらないときは最近使った ROM の古いものから忘れる
 - 音はブラウザの決まりで、ページをクリックするかキーを押してから鳴る。ebiten がまとめて読むので、リングバッファの上限をデスクトップより多くしている（`pkg/frontend/audio_js.go`）
 - Go の WebAssembly は1スレッドで動き、ネイティブより4倍ほど遅い。CPU の命令ごとの割り当てと defer を避けているのはこのため（AccuracyCoin の 1200 フレームで、ネイティブ約 370 fps に対し Node.js の WebAssembly で約 85 fps）

@@ -69,13 +69,13 @@ func TestBrowserLauncherMainMenu(t *testing.T) {
 	}{
 		{
 			name:       "when nothing is opened, show only open rom file",
-			wantItems:  []string{"Open ROM file..."},
+			wantItems:  []string{"ROM ファイルを選んで開く..."},
 			wantPicked: []string{".nes"},
 		},
 		{
 			name:      "when rom is running, show script file and recent roms instead of folders and quit",
 			drop:      []launcher.File{{Name: "a.nes", Data: []byte("rom")}},
-			wantItems: []string{"Resume", "Power cycle (restart this ROM)", "Play input script file...", "Recent ROMs", "Open ROM file..."},
+			wantItems: []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトのファイルを選んで再生する...", "最近使った ROM", "ROM ファイルを選んで開く..."},
 		},
 	}
 	for _, tt := range tests {
@@ -139,7 +139,7 @@ func TestBrowserLauncherDropFiles(t *testing.T) {
 			running:     true,
 			drop:        []launcher.File{{Name: "s.txt", Data: []byte("3 A\n")}},
 			wantRunning: true,
-			wantTitle:   "Play s.txt (3 frames)",
+			wantTitle:   "s.txt を再生する（3 フレーム）",
 			wantRecent:  []string{"roms/a.nes"},
 			wantStored:  []string{"config.json", "roms/a.nes"},
 		},
@@ -190,7 +190,7 @@ func TestBrowserLauncherRecent(t *testing.T) {
 
 	f := &fakeFactory{}
 	l := newBrowserLauncher(t, st, f, &picked)
-	if got, want := l.View(20).Items, []string{"Recent ROMs", "Open ROM file..."}; !reflect.DeepEqual(got, want) {
+	if got, want := l.View(20).Items, []string{"最近使った ROM", "ROM ファイルを選んで開く..."}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("wrong items\ngot : %#v\nwant: %#v", got, want)
 	}
 	l.Press(launcher.KeyEnter)
@@ -297,12 +297,12 @@ func TestBrowserLauncherSavedState(t *testing.T) {
 		{
 			name:      "when config is broken, start with empty config and overwrite it",
 			files:     map[string]string{"config.json": "{", "roms/a.nes": "rom"},
-			wantItems: []string{"Open ROM file..."},
+			wantItems: []string{"ROM ファイルを選んで開く..."},
 		},
 		{
 			name:        "when stored rom is gone, show message and remove it from recent",
 			files:       map[string]string{"config.json": `{"recent_roms":["roms/gone.nes"]}`},
-			wantItems:   []string{"Recent ROMs", "Open ROM file..."},
+			wantItems:   []string{"最近使った ROM", "ROM ファイルを選んで開く..."},
 			open:        true,
 			wantMessage: true,
 			wantRecent:  []string{},
@@ -310,7 +310,7 @@ func TestBrowserLauncherSavedState(t *testing.T) {
 		{
 			name:        "when stored rom exists, run it",
 			files:       map[string]string{"config.json": `{"recent_roms":["roms/a.nes"]}`, "roms/a.nes": "rom"},
-			wantItems:   []string{"Recent ROMs", "Open ROM file..."},
+			wantItems:   []string{"最近使った ROM", "ROM ファイルを選んで開く..."},
 			open:        true,
 			wantRunning: true,
 			wantRecent:  []string{"roms/a.nes"},
