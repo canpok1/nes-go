@@ -77,7 +77,7 @@ mRenderer.EXPECT().Run().AnyTimes()
 
 ### モックの作り直し
 
-生成コマンドはリポジトリに残っていないが、生成ファイルの先頭の `Source:` 行から次のコマンドと分かる。v1.4.0 の mockgen で `pkg/mock_domain/pad.go` が完全に一致することを確認した。
+`make mock` でモックを作り直す。
 
 ```bash
 make mock
@@ -91,10 +91,6 @@ mockgen -source=pkg/domain/pad.go        -destination=pkg/mock_domain/pad.go   -
 ```
 
 `pkg/domain/interfaces.go` か `pkg/domain/pad.go` の interface を変えたら、`make mock` で作り直してコミットに含める。作り直し忘れは `make check-mock`（CI でも実行）で分かる。
-
-> 注意：現在の `pkg/mock_domain/mocks.go` は古く、`Bus` に後から足された `ReadByRecorder` が入っていない（`make check-mock` で差分が出る）。`MockBus` を使う前に作り直す必要がある。
->
-> それまでの間、`domain.Bus` が要るテストは手書きのフェイクを使う（例: `pkg/impl/ppu2_test.go` の `fakePPUBus`。`domain.Bus` を埋め込み、使うメソッドだけを実装する）。
 
 ## nestest 照合テスト（`test/it/cpu_test.go`）
 

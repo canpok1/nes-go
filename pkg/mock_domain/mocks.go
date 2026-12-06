@@ -296,6 +296,21 @@ func (mr *MockBusMockRecorder) WriteByPPU(arg0, arg1 interface{}) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteByPPU", reflect.TypeOf((*MockBus)(nil).WriteByPPU), arg0, arg1)
 }
 
+// ReadByRecorder mocks base method
+func (m *MockBus) ReadByRecorder(arg0 domain.Address) (byte, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadByRecorder", arg0)
+	ret0, _ := ret[0].(byte)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadByRecorder indicates an expected call of ReadByRecorder
+func (mr *MockBusMockRecorder) ReadByRecorder(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadByRecorder", reflect.TypeOf((*MockBus)(nil).ReadByRecorder), arg0)
+}
+
 // GetTileNo mocks base method
 func (m *MockBus) GetTileNo(arg0 uint8, arg1 domain.NameTablePoint) (uint8, error) {
 	m.ctrl.T.Helper()

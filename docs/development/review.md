@@ -25,7 +25,7 @@ PR はすべて、実装者が自分でレビューしてからレビュー待�
 
 ### 1. ツールのチェック
 
-`make check` と `make test` を実行する（導入前からある `check-mock`・`check-tidy` の失敗は [roadmap.md](./roadmap.md#ツールで見つかっている既存の違反) の既知の違反。作り直されたモックや `go.sum` の差分は、その修正の PR でなければコミットしない）。
+`make check` と `make test` を実行する。
 
 ### 2. レビュー
 
