@@ -16,6 +16,7 @@ const (
 	ENABLE_DEBUG_PRINT = true
 	FIRST_PC           = 0xC000
 	ROM_PATH           = "test/roms/cpu-test/nestest.nes"
+	WAIT_FRAME         = true // 音は鳴らさないので、フレームの時刻で速さを合わせる
 )
 
 func main() {
@@ -34,7 +35,7 @@ func main() {
 		SCALE,
 		"nes-go",
 		ENABLE_DEBUG_PRINT,
-		true, // 音は鳴らさないので、フレームの時刻で速さを合わせる
+		WAIT_FRAME,
 	)
 	if err != nil {
 		return

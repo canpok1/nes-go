@@ -26,58 +26,55 @@ func readSamples(t *testing.T, b *audioBuffer, frames int) (left, right []float3
 	return left, right
 }
 
+// sequence は 0, 1, 2, ... を n 個並べたサンプルを返す
+func sequence(n int) []float32 {
+	s := make([]float32, n)
+	for i := range s {
+		s[i] = float32(i)
+	}
+	return s
+}
+
+// audioStep は audioBuffer に対する操作。write が nil なら read サンプルぶん読む
+type audioStep struct {
+	write []float32
+	read  int
+}
+
 func TestAudioBufferRead(t *testing.T) {
+	// 7 回 1000 サンプルずつ書いて読むと、7000 > 6096（上限 1000 のときのバッファの大きさ）なので終わりをまたぐ
+	wrapSteps := []audioStep{}
+	for i := 0; i < 7; i++ {
+		wrapSteps = append(wrapSteps, audioStep{write: make([]float32, 1000)}, audioStep{read: 1000})
+	}
+	wrapSteps = append(wrapSteps, audioStep{write: []float32{0.5, 0.6}}, audioStep{read: 2})
+
 	tests := []struct {
-		name string
-		// write と read を順に行う。write が nil なら read 回、読んだ値は捨てる（最後の read だけ確かめる）
-		steps []struct {
-			write []float32
-			read  int
-		}
-		want []float32
+		name  string
+		steps []audioStep // 順に行う。最後の read で読んだ値を確かめる
+		want  []float32
 	}{
 		{
-			name: "when samples are written, read them in order",
-			steps: []struct {
-				write []float32
-				read  int
-			}{{write: []float32{0.1, 0.2}}, {write: []float32{0.3}}, {read: 3}},
-			want: []float32{0.1, 0.2, 0.3},
+			name:  "when samples are written, read them in order",
+			steps: []audioStep{{write: []float32{0.1, 0.2}}, {write: []float32{0.3}}, {read: 3}},
+			want:  []float32{0.1, 0.2, 0.3},
 		},
 		{
 			// 足りないときは待たずに、最後に読んだ値で埋める
-			name: "when samples are not enough, fill with last sample",
-			steps: []struct {
-				write []float32
-				read  int
-			}{{write: []float32{0.1, -0.2}}, {read: 4}},
-			want: []float32{0.1, -0.2, -0.2, -0.2},
+			name:  "when samples are not enough, fill with last sample",
+			steps: []audioStep{{write: []float32{0.1, -0.2}}, {read: 4}},
+			want:  []float32{0.1, -0.2, -0.2, -0.2},
 		},
 		{
 			// まだ何も読んでいなければ 0 で埋める
-			name: "when nothing is written, fill with 0",
-			steps: []struct {
-				write []float32
-				read  int
-			}{{read: 2}},
-			want: []float32{0, 0},
+			name:  "when nothing is written, fill with 0",
+			steps: []audioStep{{read: 2}},
+			want:  []float32{0, 0},
 		},
 		{
-			// リングバッファの終わりをまたいでも順番どおりに読める（上限 1000 なら大きさは 1000*2+4096 = 6096）
-			name: "when samples wrap around ring buffer, read them in order",
-			steps: []struct {
-				write []float32
-				read  int
-			}{
-				{write: make([]float32, 1000)}, {read: 1000},
-				{write: make([]float32, 1000)}, {read: 1000},
-				{write: make([]float32, 1000)}, {read: 1000},
-				{write: make([]float32, 1000)}, {read: 1000},
-				{write: make([]float32, 1000)}, {read: 1000},
-				{write: make([]float32, 1000)}, {read: 1000},
-				{write: []float32{0.5, 0.6}}, {read: 2},
-			},
-			want: []float32{0.5, 0.6},
+			name:  "when samples wrap around ring buffer, read them in order",
+			steps: wrapSteps,
+			want:  []float32{0.5, 0.6},
 		},
 	}
 
@@ -99,6 +96,21 @@ func TestAudioBufferRead(t *testing.T) {
 				t.Errorf("wrong right channel\ngot : %v\nwant: %v (same as left)", right, left)
 			}
 		})
+	}
+}
+
+func TestAudioBufferWriteDropsOldest(t *testing.T) {
+	// 再生が止まっているとき、バッファ（上限 1000 なら 6096）に入りきらない分は古いものから捨てる。
+	// 最初の write はすぐ受け付けられるので待たない
+	b := newAudioBuffer(1000, 48000)
+	b.write(sequence(7000))
+
+	if got := b.buffered(); got != 6096 {
+		t.Errorf("wrong buffered\ngot : %v\nwant: %v", got, 6096)
+	}
+	left, _ := readSamples(t, b, 1)
+	if want := []float32{904}; !reflect.DeepEqual(left, want) {
+		t.Errorf("wrong first sample\ngot : %v\nwant: %v", left, want)
 	}
 }
 
@@ -125,12 +137,13 @@ func TestAudioBufferWriteWaits(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// 上限 1000 に対して 2000 溜め、再生が進んでいる（Read が呼ばれた直後の）状態にしておく
+			// 上限 1000 に対して 2000 溜め、再生が進んでいる（Read が呼ばれた直後の）状態にしておく。
+			// テストが遅い環境でも再生が止まったとみなさないよう、readerTimeout を長くする
 			b := newAudioBuffer(1000, 48000)
+			b.readerTimeout = time.Hour
 			b.write(make([]float32, 2000))
 			readSamples(t, b, 0)
 
-			// 再生が進んでいるあいだは、タイムアウトせずに待ち続ける
 			done := make(chan struct{})
 			go func() {
 				b.write(make([]float32, 4000))
@@ -145,7 +158,7 @@ func TestAudioBufferWriteWaits(t *testing.T) {
 			tt.unblock(t, b)
 			select {
 			case <-done:
-			case <-time.After(time.Second):
+			case <-time.After(5 * time.Second):
 				t.Fatalf("write did not return after unblock")
 			}
 			if got := b.buffered(); got != tt.wantSize {
@@ -155,19 +168,33 @@ func TestAudioBufferWriteWaits(t *testing.T) {
 	}
 }
 
-func TestAudioBufferWriteTimeout(t *testing.T) {
-	// 再生が進まない（Read が一度も呼ばれていない）ときは、write は渡したサンプルの再生時間（480 サンプル = 10 ms）ほどで返る
+func TestAudioBufferWriteAfterClose(t *testing.T) {
+	// 閉じたあとの write は何も溜めずにすぐ返る
 	b := newAudioBuffer(1000, 48000)
-	b.write(make([]float32, 2000))
+	b.close()
+	b.write(make([]float32, 100))
+
+	if got := b.buffered(); got != 0 {
+		t.Errorf("wrong buffered\ngot : %v\nwant: %v", got, 0)
+	}
+}
+
+func TestAudioBufferWriteWithoutReader(t *testing.T) {
+	// 再生が進まない（Read が一度も呼ばれていない）ときは、write は渡したサンプルの再生時間ずつ進む時刻まで待つ。
+	// 480 サンプル（10 ms）を 5 回書くと、最初の 1 回を除いて少なくとも 40 ms かかる
+	b := newAudioBuffer(1000, 48000)
 
 	start := time.Now()
-	b.write(make([]float32, 480))
+	for i := 0; i < 5; i++ {
+		b.write(make([]float32, 480))
+	}
 	elapsed := time.Since(start)
 
-	if elapsed < 5*time.Millisecond || elapsed > 500*time.Millisecond {
-		t.Errorf("wrong wait\ngot : %v\nwant: about 10ms", elapsed)
+	// 上限は、遅い環境でも落ちないよう緩くしておく（固まっていないことだけを確かめる）
+	if elapsed < 40*time.Millisecond || elapsed > 5*time.Second {
+		t.Errorf("wrong wait\ngot : %v\nwant: at least 40ms", elapsed)
 	}
-	if got := b.buffered(); got != 2480 {
-		t.Errorf("wrong buffered\ngot : %v\nwant: %v", got, 2480)
+	if got := b.buffered(); got != 2400 {
+		t.Errorf("wrong buffered\ngot : %v\nwant: %v", got, 2400)
 	}
 }

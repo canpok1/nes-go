@@ -28,7 +28,7 @@ Windows では、コマンドプロンプトか PowerShell から ROM のパス�
 nes-go.exe <ROMファイルのパス>
 ```
 
-Linux 版は GL / X11 のライブラリ（`libgl1`・`libx11-6` など。デスクトップ環境なら通常入っている）が必要です。
+Linux 版は GL / X11 のライブラリ（`libgl1`・`libx11-6` など。デスクトップ環境なら通常入っている）が必要です。音を鳴らすには PulseAudio（または ALSA）が動いている必要があります。オーディオデバイスが無い環境では起動時にエラーで止まります（ソースからビルドする場合は `cmd/nes-go/main.go` の `ENABLE_AUDIO` を `false` にすると音なしで動きます）。
 
 ブランチ（master・作業ブランチ）へ push するたびにスナップショットもビルドされ、Actions の実行結果ページの Artifacts（`nes-go`）から取得できます。
 

@@ -17,7 +17,7 @@ const (
 	ENABLE_DEBUG_PRINT = true
 	ENABLE_FUNC_NAME   = false
 	FIRST_PC           = 0x0000
-	ENABLE_AUDIO       = true  // false なら音を鳴らさず、フレームの時刻で速さを合わせる
+	ENABLE_AUDIO       = true  // false なら音を鳴らさず、フレームの時刻で速さを合わせる（オーディオデバイスが無い環境では false にする）
 	AUDIO_SAMPLE_RATE  = 48000 // 音のサンプルレート（Hz）
 )
 
@@ -57,7 +57,7 @@ func main() {
 	ppu := impl.NewPPU2()
 
 	// 音を鳴らすときは、音声の再生に合わせて AudioPlayer がエミュレータの速さを合わせる。鳴らせないときはフレームの時刻で合わせる
-	var audioPlayer *frontend.AudioPlayer
+	var audioPlayer domain.AudioSink
 	if ENABLE_AUDIO {
 		p, err := frontend.NewAudioPlayer(AUDIO_SAMPLE_RATE)
 		if err != nil {
