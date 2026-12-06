@@ -7,7 +7,7 @@
 | 種類 | 置き場所 | 例 |
 |---|---|---|
 | 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `pkg/domain/rom_test.go`、`pkg/impl/component/cpuregisters_test.go` |
-| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/input_test.go`（入力スクリプトで押したボタンが自作の入力テスト ROM から読めるか）、`test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin の項目ごとの結果）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/launcher_test.go`（`pkg/launcher` が本物の NES を動かし、メニューを開くと一時停止するか） |
+| 結合テスト | `test/it/` | `test/it/cpu_test.go`（nestest の実行ログ照合）、`test/it/input_test.go`（入力スクリプトで押したボタンが自作の入力テスト ROM から読めるか）、`test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin の項目ごとの結果）、`test/it/nes_test.go`（`NES.Run1Cycle` が CPU・PPU・APU を進める順序。`pkg/domain` からはモックを使えないため、ここに置く）、`test/it/launcher_test.go`（`pkg/launcher` が本物の NES を動かし、メニューを開くと一時停止するか。入力スクリプトを電源投入から再生し、終わると手の操作に戻るか） |
 
 テストのパッケージ名は2通りある。
 

@@ -55,7 +55,7 @@ linters:
               desc: pkg/headless は pkg/impl 配下に依存しない（docs/development/architecture.md）
             - pkg: nes-go/pkg/frontend
               desc: pkg/headless は ebiten を使う pkg/frontend に依存しない（docs/development/architecture.md）
-        # pkg/launcher はメニューとエミュレータの開始・停止を受け持つ。NES の部品は cmd から MachineFactory で受け取り、ebiten も使わない
+        # pkg/launcher はメニューとエミュレータの開始・停止・入力スクリプトの再生を受け持つ。NES の部品は cmd から MachineFactory で受け取り、ebiten も使わない（pkg/headless の入力スクリプトは使ってよい）
         launcher:
           files:
             - "**/pkg/launcher/**"

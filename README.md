@@ -22,7 +22,14 @@ ROM を指定せずに起動するとメニューが出ます。ROM は次のど
 - 「ROM folder」（ROM のフォルダの `.nes` の一覧）から選ぶ
 - 「Browse files...」でフォルダをたどって選ぶ（「[Use this folder as the ROM folder]」で、いま見ているフォルダを ROM のフォルダにできます）
 
-メニューは上下キーで選び、Enter（またはクリック）で決定、Esc で戻ります。ゲーム中のメニューには「Resume」（再開）と「Power cycle」（電源を入れ直したように ROM を最初から動かし直す。実機のリセットボタンとは違い、RAM も消える）もあります。最近使った ROM と ROM のフォルダは、OS の設定フォルダ（macOS は `~/Library/Application Support/nes-go/config.json`、Windows は `%AppData%\nes-go\config.json`、Linux は `~/.config/nes-go/config.json`）に保存します。メニューの文字は英数字だけ表示でき、日本語などのファイル名は「?」になります。
+メニューは上下キーで選び、Enter（またはクリック）で決定、Esc で戻ります。ゲーム中のメニューには「Resume」（再開）と「Power cycle」（電源を入れ直したように ROM を最初から動かし直す。実機のリセットボタンとは違い、RAM も消える）もあります。ゲーム中のメニューの「Play input script...」で、入力スクリプト（`cmd/nes-headless -input` と同じ形式の `.txt`）を再生できます。動かしている ROM と同じフォルダの `.txt` が一覧に出ます（「[Browse...]」でほかのフォルダからも選べ、ゲーム中に `.txt` をウィンドウへドラッグ&ドロップしても選べます）。選ぶと、再生のしかたを聞かれます。
+
+- 「From power-on」: ROM を最初から動かし直し、電源を入れた直後から再生します（`cmd/nes-headless` で再生したときと同じ入力になります）
+- 「From now」: ゲームの続きの次のフレームから再生します
+
+再生しているあいだは画面の右上に進み具合（`SCRIPT 120/2600`）が出て、キーの操作は効きません。最後まで再生すると、キーの操作に戻ります。途中でやめるときは、Esc で開いたメニューの「Stop input script」を選びます。
+
+最近使った ROM と ROM のフォルダは、OS の設定フォルダ（macOS は `~/Library/Application Support/nes-go/config.json`、Windows は `%AppData%\nes-go\config.json`、Linux は `~/.config/nes-go/config.json`）に保存します。メニューの文字は英数字だけ表示でき、日本語などのファイル名は「?」になります。
 
 macOS では署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
 

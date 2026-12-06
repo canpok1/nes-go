@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"fmt"
+	"nes-go/pkg/headless"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,6 +11,9 @@ import (
 
 // ROMExt ... ROM ファイルの拡張子
 const ROMExt = ".nes"
+
+// ScriptExt ... 入力スクリプト（headless.ParseScript の形式）の拡張子
+const ScriptExt = ".txt"
 
 // DirEntry ... メニューに出すフォルダの中身
 type DirEntry struct {
@@ -77,4 +81,20 @@ func ListFiles(dir string, exts ...string) ([]DirEntry, error) {
 		}
 	}
 	return files, nil
+}
+
+// LoadScript ... path の入力スクリプトを読む
+func LoadScript(path string) (*headless.Script, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open script; path: %v: %w", path, err)
+	}
+	defer func() {
+		_ = f.Close()
+	}()
+	script, err := headless.ParseScript(f)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse script; path: %v: %w", path, err)
+	}
+	return script, nil
 }
