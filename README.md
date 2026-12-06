@@ -1,5 +1,7 @@
 # nes-go
 
+Go で書かれた NES（ファミコン）エミュレータ。開発ルールは [docs/development/](docs/development/) を参照してください。
+
 ## macOS で動かす（ビルド済みバイナリ）
 
 [Releases](https://github.com/canpok1/nes-go/releases) から `nes-go_<version>_macos_x86_64.tar.gz` をダウンロードして展開します。
@@ -33,7 +35,7 @@ go test ./...          # macOS
 xvfb-run -a go test ./...  # Linux
 
 # フォーマット
-go fmt ./...
+gofmt -w .
 
 # ビルド
 go build -o {出力ファイル名} {ビルド対象のmain.go}

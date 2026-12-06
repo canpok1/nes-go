@@ -1,0 +1,115 @@
+# コーディング規約
+
+現行コードから読み取れる書き方をまとめたもの。既存コードに合わせることを優先する。コードから読み取れず推測で補ったものは「推測」と明記する。
+
+## フォーマット・静的解析
+
+- `gofmt` に従う（CI で `gofmt -l .` が空であることを確認している）
+- `go vet ./...` を通す（CI で実行）
+- golangci-lint などのリンタは導入していない
+
+## エラー処理
+
+エラーは `golang.org/x/xerrors` で作り、呼び出し元へ返すたびに包む（`xerrors.Errorf` が247箇所、`fmt.Errorf` は0箇所）。
+
+```go
+// 新しいエラー：何に失敗したか + 理由 + 関係する値
+err = xerrors.Errorf("failed to make address, AddressingMode is not supported; mode: %#v", b.ocp.AddressingMode)
+
+// 下位のエラーを返すとき：メッセージは足さず ": %w" で包む
+if err != nil {
+	return xerrors.Errorf(": %w", err)
+}
+```
+
+- `": %w"` で包むのは、`xerrors` が包んだ位置のフレーム情報を持ち、`%+v` で表示すると呼び出し経路がたどれるため。`NES.Run` はエラー時に `log.Warn("%+v", err)` でこれを出してから `panic` する（コミット「バグ修正：error発生時にスタックトレースが表示されないことがあった」）
+- メッセージは英語の小文字始まりで、`failed to <動詞>, <理由>; <名前>: <値>` の形が多い
+- 固定のメッセージには `xerrors.New` を使っている（`pkg/domain/rom.go`）
+- 起動時の致命的なエラー（ROM パスが無いなど）は `cmd` で `panic(xerrors.Errorf(...))` している
+
+（推測）`xerrors` は Go 1.13 以降、標準の `errors` / `fmt.Errorf("%w")` に取り込まれている。依存更新のときに置き換える候補だが、置き換えるとスタック表示が失われるため、置き換えるまでは既存の書き方に合わせる。
+
+## ログ
+
+`pkg/log` を使う。標準の `log` や `fmt.Println` を直接使わない。
+
+| 関数 | 使いどころ（現行コードでの使われ方） |
+|---|---|
+| `log.Trace` | 命令の開始・終了など、1命令ごとに出る細かい情報 |
+| `log.Debug` | 実行ログ（`Recorder.String()`）など、デバッグ時に見る情報 |
+| `log.Info` | 起動時の ROM パス、処理の終了など |
+| `log.Warn` | エラー発生時 |
+| `log.Fatal` | 定義はあるが、現行コードでは使われていない |
+
+- 引数は printf 形式（`log.Trace("begin[%#x][%v][%v][%#v] ...", pc, mne, mode, op)`）
+- レベル・レベル表示・タイムスタンプの有無は `log.SetLogLevel` などで切り替える。`cmd/*/main.go` 冒頭の定数で設定している
+
+## 命名・コメント
+
+- エクスポートする識別子には `// 名前 ...` のコメントを付ける（315箇所）。中身の説明が無くても、この形でよい。説明を書くときは日本語でよい
+- 定数で表すもの（ニーモニック、アドレッシングモード、ボタン）は `pkg/domain/consts.go` などに型付き定数で置く（`type Mnemonic string`、`type AddressingMode string`）
+- アドレスは `uint16` ではなく `domain.Address` 型で扱う
+- コンストラクタは `NewXxx`。`pkg/impl` のコンストラクタは domain の interface を返し、`pkg/impl/component` のものは具象型のポインタを返す（[architecture.md](./architecture.md)）
+- `cmd/*/main.go` の設定定数は `LOGLEVEL`・`FIRST_PC` のような大文字スネークケースになっている。（推測）Go の慣習からは外れるが、既存に合わせる
+- コード中の説明コメントは日本語で書かれている（例: `// Pフラグのビット4,5は異なっててよいため、ビット4,5だけ0にして比較`）
+
+## 戻り値
+
+- 処理の途中で何度もエラーを返す関数は、名前付き戻り値 `(cycle int, err error)` にし、`defer` で終了時のログを出す形を使っている（CPU 命令の `Execute`）
+- それ以外の関数は通常の戻り値を使っている
+
+## CPU 命令の追加・変更
+
+命令は `pkg/impl/instruction/` に **1ニーモニック1ファイル**（ファイル名はニーモニックの小文字、例: `adc.go`）で置く（コミット「リファクタ：命令ごとにファイルを分割」）。非公式命令（LAX・SAX・DCP・ISC・SLO・RLA・SRE・RRA）も同じ形で置いている。
+
+追加するときは次の4か所をそろえる。
+
+1. `pkg/domain/consts.go` の `Mnemonic` 定数（新しいニーモニックのとき）
+2. `pkg/domain/consts.go` の `OpcodeProps`：オペコード → `OpcodeProp{ニーモニック, アドレッシングモード, 基本サイクル数, 公式命令か}`
+3. `pkg/impl/instruction/<ニーモニック>.go`：`BaseInstruction` を埋め込んだ構造体と `Execute`
+4. `pkg/impl/instruction/instruction.go` の `Factory.Make` の `switch` に1行追加
+
+`Execute` の書き方は既存の命令（例: `adc.go`・`lda.go`）に合わせる。
+
+```go
+// ADC ...
+type ADC struct {
+	BaseInstruction
+}
+
+// Execute ...
+func (c *ADC) Execute(op []byte) (cycle int, err error) {
+	mne := c.ocp.Mnemonic
+	mode := c.ocp.AddressingMode
+	cycle = c.ocp.Cycle
+
+	log.Trace("begin[%#x][%v][%v][%#v] ...", c.registers.PC, mne, mode, op)
+
+	c.recorder.Mnemonic = mne
+	c.recorder.Documented = c.ocp.Documented
+	c.recorder.AddressingMode = mode
+
+	defer func() {
+		if err != nil {
+			log.Warn("end[%v][%v][%#v] => %v", mne, mode, op, err)
+		} else {
+			log.Trace("end[%v][%v][%#v] => completed", mne, mode, op)
+		}
+	}()
+
+	// アドレスは c.makeAddress(op) で求める。ページをまたいだかも返る
+	// メモリは c.bus.ReadByCPU / WriteByCPU で読み書きする
+	// 読み書きした値は c.recorder.Data に入れる（nestest の実行ログに出る）
+	// フラグは c.registers.P.UpdateN / UpdateZ / UpdateC などで更新する
+	return
+}
+```
+
+- サイクル数は `OpcodeProps` の基本値から始め、ページをまたいだとき・分岐したときの追加分を `Execute` の中で足す（`lda.go` は `IndexedAbsoluteX` / `IndexedAbsoluteY` / `IndirectIndexed` でページをまたぐと `cycle++`）
+- `Factory.Make` に無いニーモニックは `BaseInstruction.Execute` に落ち、エラーになる
+- オペランドは `BaseInstruction.FetchAsOperand` がアドレッシングモードに応じて読み、`op` として渡される。スタック操作は `c.pushStack` / `c.popStack` を使う（CPU から渡される関数）
+
+## PPU
+
+- 現行の PPU は `pkg/impl/ppu2.go`（`NewPPU2`）。`pkg/impl/ppu.go`（`NewPPU`）は使われていないので、PPU の修正は `ppu2.go` 側に入れる
+- PPU の内部状態（v / t / x / w、シフトレジスタ、OAM）は `pkg/impl/component/` の部品に持たせている
