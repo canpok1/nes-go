@@ -76,7 +76,7 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
 | `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock`（いまは警告のみ）→ `make check-tidy`（いまは警告のみ）→ `make test` |
-| `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の「PR作成者向けチェックリスト」がすべてチェックされているか確かめる。残っていれば失敗する（[review.md](./review.md)） |
+| `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
 | `release.yml` | macos-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
 
 - `test.yml` は `new-from-rev` のために `fetch-depth: 0` で全履歴を取得している

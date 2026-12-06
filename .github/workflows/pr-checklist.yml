@@ -2,7 +2,7 @@ name: pr-checklist
 
 # PR 本文の「PR作成者向けチェックリスト」がすべてチェックされているかを確かめる（docs/development/review.md）。
 # - ドラフトの PR は確かめない（作業中はチェックが残っていてよい）。ドラフトに戻したときも走らせ、失敗の表示を消す
-# - ドラフトでない PR にチェックが残っていたら失敗させる
+# - ドラフトでない PR の本文にテンプレートの項目がそろっていない、またはチェックが残っていたら失敗させる
 #   （GITHUB_TOKEN では PR をドラフトに戻せない（convertPullRequestToDraft が FORBIDDEN になる）ため、失敗させるだけにしている）
 on:
   pull_request:
@@ -23,29 +23,14 @@ jobs:
         if: github.event.pull_request.draft
         run: echo "ドラフトの PR なのでチェックリストは確かめません"
 
+      - uses: actions/checkout@v7
+        if: ${{ !github.event.pull_request.draft }}
+
+      # テンプレートのチェックリストの項目が本文にすべてあり、すべてチェックされているかを確かめる。
+      # 節ごと消した・項目を消した・チェックし忘れた、のいずれも失敗になる
       - name: Verify checklist
-        id: verify
         if: ${{ !github.event.pull_request.draft }}
         run: |
           # 本文は信頼できない入力なので、式展開せずイベントのファイルから読む
-          body=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | tr -d '\r')
-
-          # 「## PR作成者向けチェックリスト」から次の「## 」見出しまでを取り出す
-          section=$(printf '%s\n' "$body" | awk '
-            /^## / { insec = ($0 ~ /^## PR作成者向けチェックリスト/); next }
-            insec { print }
-          ')
-
-          if [ -z "$(printf '%s\n' "$section" | grep -E '^\s*- \[[ xX]\]' || true)" ]; then
-            echo "::error::PR 本文に「## PR作成者向けチェックリスト」がありません。.github/pull_request_template.md の項目を貼ってください"
-            exit 1
-          fi
-
-          unchecked=$(printf '%s\n' "$section" | grep -E '^\s*- \[ \]' || true)
-          if [ -n "$unchecked" ]; then
-            echo "::error::PR作成者向けチェックリストに未チェックの項目があります。すべてチェックするまで PR はドラフトにしてください"
-            printf '%s\n' "$unchecked"
-            exit 1
-          fi
-
-          echo "チェックリストはすべてチェック済みです"
+          jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/pr_body.md"
+          python3 -I .github/scripts/check_pr_checklist.py .github/pull_request_template.md "$RUNNER_TEMP/pr_body.md"
