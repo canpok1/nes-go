@@ -40,6 +40,14 @@ func (m *fakeMachine) Setup(romPath string) error {
 	return nil
 }
 
+func (m *fakeMachine) SetupROM(data []byte) error {
+	if string(data) == "broken" {
+		return errors.New("broken rom")
+	}
+	m.romPath = ""
+	return nil
+}
+
 func (m *fakeMachine) Run1Cycle() error {
 	f := m.frames.Add(1)
 	if f == m.failAt {

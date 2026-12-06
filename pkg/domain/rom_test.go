@@ -106,6 +106,38 @@ func TestFetchROM(t *testing.T) {
 	}
 }
 
+func TestParseROMFromBytes(t *testing.T) {
+	const path = "../../test/roms/hello-world/hello-world.nes"
+	valid, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromFile, err := FetchROM(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		data    []byte
+		want    *ROM
+		wantErr bool
+	}{
+		{name: "when data is valid ines, return same rom as fetch rom", data: valid, want: fromFile},
+		{name: "when data is too short, return error", data: []byte{0x4E, 0x45}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseROM(tt.data)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("wrong error\ngot : %#v\nwantErr: %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong rom\ngot : %#v\nwant: %#v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestTilePatternToColorMap(t *testing.T) {
 	tests := []struct {
 		name string

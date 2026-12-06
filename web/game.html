@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- エミュレータ本体（WebAssembly）を動かすページ。index.html が iframe で読み込む -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>nes-go</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ccc; font-family: sans-serif; }
+  #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<div id="status">読み込み中…</div>
+<input id="file" type="file" hidden>
+<script src="wasm_exec.js"></script>
+<script>
+  // ROM や入力スクリプトを選ぶ画面を出す。Go（frontend.FilePicker）とページ（index.html のボタン）から呼ぶ。
+  // 選ばれたファイルは中身を読んで Go の nesgoReceiveFile に渡す。ファイルはどこにも送らない
+  const input = document.getElementById("file");
+  window.nesgoPickFile = (ext) => {
+    input.accept = ext;
+    input.value = "";
+    input.click();
+  };
+  // WebAssembly を読み込んでいるあいだに選ばれたときは、Go が nesgoReceiveFile を登録するまで待って渡す
+  const deliver = (name, data) => {
+    if (!window.nesgoReceiveFile) {
+      setTimeout(() => deliver(name, data), 100);
+      return;
+    }
+    window.nesgoReceiveFile(name, data);
+  };
+  input.addEventListener("change", async () => {
+    const f = input.files[0];
+    if (!f) return;
+    deliver(f.name, new Uint8Array(await f.arrayBuffer()));
+    window.focus();
+  });
+
+  const status = document.getElementById("status");
+  const go = new Go();
+  WebAssembly.instantiateStreaming(fetch("nes-go.wasm"), go.importObject)
+    .then((r) => {
+      status.remove();
+      return go.run(r.instance);
+    })
+    .catch((e) => {
+      status.textContent = "起動できませんでした: " + e;
+    });
+</script>
+</body>
+</html>

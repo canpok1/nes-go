@@ -28,8 +28,18 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("failed to read config; path: %v: %w", path, err)
 	}
+	c, err = parseConfig(b)
+	if err != nil {
+		return c, fmt.Errorf("failed to parse config; path: %v: %w", path, err)
+	}
+	return c, nil
+}
+
+// parseConfig ... 設定の JSON を読む。読めなければ空の設定とエラーを返す
+func parseConfig(b []byte) (*Config, error) {
+	c := &Config{}
 	if err := json.Unmarshal(b, c); err != nil {
-		return &Config{}, fmt.Errorf("failed to parse config; path: %v: %w", path, err)
+		return &Config{}, fmt.Errorf("failed to decode config: %w", err)
 	}
 	return c, nil
 }

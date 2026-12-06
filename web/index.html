@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nes-go</title>
+<style>
+  body { margin: 0 auto; padding: 16px; max-width: 800px; font-family: sans-serif; line-height: 1.6; color: #222; }
+  h1 { font-size: 1.4em; margin: 0 0 8px; }
+  #screen { display: block; width: 100%; aspect-ratio: 16 / 15; border: 0; background: #000; }
+  .buttons { margin: 8px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font-size: 1em; padding: 4px 12px; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: 2px 10px; text-align: left; }
+  .note { font-size: 0.9em; color: #555; }
+</style>
+</head>
+<body>
+<h1>nes-go <span class="note">__VERSION__</span></h1>
+
+<iframe id="screen" src="game.html" title="nes-go" allow="autoplay"></iframe>
+
+<div class="buttons">
+  <button id="open-rom">ROM ファイルを開く</button>
+  <button id="open-script">入力スクリプトを再生</button>
+</div>
+
+<p>Go で書いた NES（ファミコン）エミュレータを、ブラウザの WebAssembly で動かしています。
+ROM ファイル（.nes）を画面にドラッグ&amp;ドロップするか、「ROM ファイルを開く」から選んでください。対応しているのはマッパー0（NROM）の ROM です。</p>
+
+<table>
+  <tr><th>キー</th><th>ボタン</th></tr>
+  <tr><td>矢印キー</td><td>十字キー</td></tr>
+  <tr><td>A</td><td>A</td></tr>
+  <tr><td>B</td><td>B</td></tr>
+  <tr><td>Space</td><td>START</td></tr>
+  <tr><td>Shift</td><td>SELECT</td></tr>
+  <tr><td>Esc</td><td>メニュー（一時停止・電源の入れ直し・最近使った ROM）</td></tr>
+</table>
+
+<ul class="note">
+  <li>ROM は各自で用意してください。このページには ROM を置いていません。</li>
+  <li>選んだ ROM はこのブラウザの中だけで動かし、どこにも送信しません。次に開くときのために、最近使った ROM はこのブラウザ（localStorage）に保存します。</li>
+  <li>音は、画面をクリックするかキーを押してから鳴り始めます（ブラウザの決まりです）。</li>
+  <li>入力スクリプト（.txt）は、ゲーム中に画面へドロップするか「入力スクリプトを再生」から選ぶと再生できます。</li>
+</ul>
+
+<p class="note"><a href="https://github.com/canpok1/nes-go">ソースコード（GitHub）</a></p>
+
+<script>
+  // キー操作がゲームに届くよう、エミュレータの iframe にフォーカスを移す
+  const screen = document.getElementById("screen");
+  const focusScreen = () => screen.contentWindow.focus();
+  screen.addEventListener("load", focusScreen);
+  const pick = (ext) => {
+    if (screen.contentWindow.nesgoPickFile) screen.contentWindow.nesgoPickFile(ext);
+    focusScreen();
+  };
+  document.getElementById("open-rom").addEventListener("click", () => pick(".nes"));
+  document.getElementById("open-script").addEventListener("click", () => pick(".txt"));
+</script>
+</body>
+</html>

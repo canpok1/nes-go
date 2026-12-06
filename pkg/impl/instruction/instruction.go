@@ -22,6 +22,27 @@ type Factory struct {
 	Fetch     func() (byte, error)
 	PushStack func(byte) error
 	PopStack  func() (byte, error)
+
+	cache [256]cachedInstruction // Get が作った命令。オペコードごとに使い回す
+}
+
+// cachedInstruction ... Get が作った命令と、作ったときの Bus・Recorder（変わっていたら作り直す）
+type cachedInstruction struct {
+	ins      Instruction
+	ocp      *domain.OpcodeProp
+	bus      domain.Bus
+	recorder *domain.Recorder
+}
+
+// Get ... オペコード oc の命令を返す。命令は状態を持たないので、オペコードごとに1つ作って使い回す
+// （命令ごとに作ると割り当てが増え、ブラウザの WebAssembly で実機の速さに届かないため）。
+// ocp・Bus・Recorder が作ったときと変わっていたら作り直す
+func (f *Factory) Get(oc domain.Opcode, ocp *domain.OpcodeProp) Instruction {
+	c := &f.cache[oc]
+	if c.ins == nil || c.ocp != ocp || c.bus != f.Bus || c.recorder != f.Recorder {
+		*c = cachedInstruction{ins: f.Make(ocp), ocp: ocp, bus: f.Bus, recorder: f.Recorder}
+	}
+	return c.ins
 }
 
 // Make ...
@@ -210,6 +231,8 @@ type BaseInstruction struct {
 	fetch     func() (byte, error)
 	pushStack func(byte) error
 	popStack  func() (byte, error)
+
+	opBuf [2]byte // FetchAsOperand が返すオペランドの置き場。次の FetchAsOperand で上書きする
 }
 
 // SetAllParams ...
@@ -223,13 +246,13 @@ func (b *BaseInstruction) SetAllParams(org *BaseInstruction) {
 	b.popStack = org.popStack
 }
 
-// FetchAsOperand ...
+// FetchAsOperand ... 返すスライスは命令が持つ領域を指すので、次の FetchAsOperand までに使い終える
 func (b *BaseInstruction) FetchAsOperand() (op []byte, err error) {
 	switch b.ocp.AddressingMode {
 	case domain.Accumulator:
 		fallthrough
 	case domain.Implied:
-		op = []byte{}
+		op = b.opBuf[:0]
 		return
 	case domain.Immediate:
 		fallthrough
@@ -250,7 +273,8 @@ func (b *BaseInstruction) FetchAsOperand() (op []byte, err error) {
 			err = fmt.Errorf(": %w", err)
 			return
 		}
-		op = []byte{d}
+		b.opBuf[0] = d
+		op = b.opBuf[:1]
 		return
 	case domain.Absolute:
 		fallthrough
@@ -273,7 +297,8 @@ func (b *BaseInstruction) FetchAsOperand() (op []byte, err error) {
 			return
 		}
 
-		op = []byte{l, h}
+		b.opBuf[0], b.opBuf[1] = l, h
+		op = b.opBuf[:2]
 		return
 	default:
 		err = fmt.Errorf("failed to fetch operands, AddressingMode is unsupported; mode: %#v", b.ocp.AddressingMode)
@@ -285,14 +310,17 @@ func (b *BaseInstruction) makeAddress(op []byte) (addr domain.Address, pageCross
 	if log.IsEnabled(log.LevelTrace) {
 		log.Trace("BaseInstruction.makeAddress[%#v][%#v] ...", b.ocp.AddressingMode, op)
 	}
-	defer func() {
-		if err != nil {
-			log.Warn("BaseInstruction.makeAddress[%#v][%#v] => %#v", b.ocp.AddressingMode, op, err)
-		} else if log.IsEnabled(log.LevelTrace) {
-			log.Trace("BaseInstruction.makeAddress[%#v][%#v] => %#v", b.ocp.AddressingMode, op, addr)
-		}
-	}()
+	// 毎命令呼ぶので defer を使わない（ブラウザの WebAssembly では defer の負担が大きいため）
+	addr, pageCrossed, err = b.makeAddressOf(op)
+	if err != nil {
+		log.Warn("BaseInstruction.makeAddress[%#v][%#v] => %#v", b.ocp.AddressingMode, op, err)
+	} else if log.IsEnabled(log.LevelTrace) {
+		log.Trace("BaseInstruction.makeAddress[%#v][%#v] => %#v", b.ocp.AddressingMode, op, addr)
+	}
+	return addr, pageCrossed, err
+}
 
+func (b *BaseInstruction) makeAddressOf(op []byte) (addr domain.Address, pageCrossed bool, err error) {
 	switch b.ocp.AddressingMode {
 	case domain.Absolute:
 		l := op[0]

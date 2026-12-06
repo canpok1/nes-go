@@ -25,3 +25,6 @@ main
 
 # GoReleaser output
 dist/
+
+# ブラウザ版の出力（make web）
+build/

@@ -38,6 +38,13 @@ jobs:
       - name: Lint
         run: make lint
 
+      # ブラウザ版（GOOS=js）でだけビルドするファイル（*_js.go）の vet と golangci-lint、ブラウザ版のビルド
+      - name: Lint (browser)
+        run: make lint-web
+
+      - name: Build browser version
+        run: make web
+
       - name: Check mocks are up to date
         run: make check-mock
 

@@ -13,6 +13,7 @@ import (
 // Machine ... ROM を読んで1命令ずつ進めるもの。*domain.NES が満たす
 type Machine interface {
 	Setup(romPath string) error
+	SetupROM(data []byte) error // ROM の中身から部品をつなぐ（ブラウザ）
 	Run1Cycle() error
 }
 
@@ -26,6 +27,7 @@ var errStopped = errors.New("session is stopped")
 // フレームの区切りで一時停止・停止できるようにする
 type session struct {
 	romPath string
+	romData []byte // ブラウザで開いた ROM の中身（電源を入れ直すときに使う）。パスで開いたときは nil
 
 	mu      sync.Mutex
 	cond    *sync.Cond
