@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// fakeFFmpegEnv ... この環境変数があるとき、テストのバイナリは TestFakeFFmpeg で ffmpeg の代わりに動く。値は失敗させる段階（encode / mux）か ok
+// fakeFFmpegEnv ... この環境変数があるとき、テストのバイナリは TestFakeFFmpeg で ffmpeg の代わりに動く。値は失敗させ方（early-exit / encode / mux）か ok
 const fakeFFmpegEnv = "NES_GO_FAKE_FFMPEG"
 
 // TestFakeFFmpeg ... ffmpeg の代わり。映像の段階では標準入力のバイト数を、まとめる段階では入力ファイルの中身と大きさを、最後の引数のファイルに書く
@@ -34,6 +34,11 @@ func TestFakeFFmpeg(t *testing.T) {
 	var content string
 	switch {
 	case strings.Contains(joined, "-f rawvideo"):
+		if mode == "early-exit" {
+			// 入力を読まずに終わる（WriteFrame が書き込めなくなる）
+			fmt.Fprint(os.Stderr, "fake early exit")
+			os.Exit(1)
+		}
 		if mode == "encode" {
 			fmt.Fprint(os.Stderr, "fake encode error")
 			os.Exit(1)
@@ -128,6 +133,9 @@ func TestVideoWriter(t *testing.T) {
 			}
 			v.Write(make([]float32, test.samples))
 			err = v.Close()
+			if cerr := v.Close(); cerr != nil {
+				t.Errorf("second close must do nothing\nerr: %v", cerr)
+			}
 
 			if entries, _ := os.ReadDir(tmp); len(entries) != 0 {
 				t.Errorf("temp files are left; entries: %v", entries)
@@ -154,6 +162,26 @@ func TestVideoWriter(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestVideoWriterWriteFrameError(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	v, err := headless.NewVideoWriterWithCommand(fakeCommand(t, "early-exit"), filepath.Join(t.TempDir(), "out.mp4"), 1, 48000)
+	if err != nil {
+		t.Fatalf("failed to create video writer\nerr: %v", err)
+	}
+	defer func() { _ = v.Close() }()
+
+	// ffmpeg が終わってパイプが閉じるまで書き続ける（パイプのバッファに入るぶんは成功する）
+	for i := 0; i < 100; i++ {
+		if err = v.WriteFrame(newScreen()); err != nil {
+			break
+		}
+	}
+	want := "failed to write frame to ffmpeg"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("wrong error\nwant contains: %v\ngot: %v", want, err)
 	}
 }
 
