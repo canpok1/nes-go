@@ -61,11 +61,10 @@ README にある `go run cmd/sample/main.go` は古い記述で、`cmd/sample` �
 | `make check-tidy` | `go.mod` / `go.sum` を整理しておく | `Makefile` |
 | Claude Code のフック | Claude が編集した `.go` に gofmt をかける。master 上での `git commit` を止める | `.claude/settings.json`・`.claude/hooks/` |
 
-導入前からある違反は、いったん報告しないようにしている（直すのは別の PR）。
+導入前からある golangci-lint の違反は、いったん報告しないようにしている（直すのは別の PR）。
 
-- golangci-lint：`.golangci.yml` の `new-from-rev` で、導入時点の master（PR #3 のマージコミット）より後に追加・変更した行だけを報告する。既存の行を書き換えると、その行の既存の違反も報告される
-- `check-mock`・`check-tidy`：CI では失敗しても警告（`::warning::`）に留めている
-- 既存の違反の一覧は [roadmap.md](./roadmap.md#ツールで見つかっている既存の違反)。直したら `new-from-rev` と CI の警告扱いを外す
+- `.golangci.yml` の `new-from-rev` で、導入時点の master（PR #3 のマージコミット）より後に追加・変更した行だけを報告する。既存の行を書き換えると、その行の既存の違反も報告される
+- 既存の違反の一覧は [roadmap.md](./roadmap.md#ツールで見つかっている既存の違反)。直したら `new-from-rev` を外す
 
 Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っている）。
 
@@ -75,7 +74,7 @@ Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っ�
 
 | ワークフロー | ランナー | 内容 |
 |---|---|---|
-| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock`（いまは警告のみ）→ `make check-tidy`（いまは警告のみ）→ `make test` |
+| `test.yml` | ubuntu-latest | 全ブランチの push で、`make check-fmt` → `go vet ./...` → `make lint` → `make check-mock` → `make check-tidy` → `make test` |
 | `pr-checklist.yml` | ubuntu-latest | PR の作成・本文の編集・push・ドラフト解除のたびに、ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる。節や項目が無い、チェックが残っている、のどれでも失敗する（[review.md](./review.md)） |
 | `release.yml` | macos-latest | GoReleaser（全ブランチの push と `v*` タグ）。ブランチ push ではスナップショットをビルドし Artifacts（`nes-go-macos`）に添付、`v*` タグの push で GitHub Release に登録 |
 

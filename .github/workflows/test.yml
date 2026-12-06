@@ -43,13 +43,11 @@ jobs:
       - name: Lint
         run: make lint
 
-      # TODO: 導入時点でモックが古く、go.sum も整理されていないため、いまは失敗しても警告に留める。
-      #       既存の違反を直す PR で `|| { ... }` を外して必須にする（docs/development/roadmap.md）
       - name: Check mocks are up to date
-        run: make check-mock || { echo "::warning::pkg/mock_domain が interface と一致していません（既存の違反。別 PR で修正予定）"; git checkout -- pkg/mock_domain; }
+        run: make check-mock
 
       - name: Check go mod tidy
-        run: make check-tidy || { echo "::warning::go.mod / go.sum が整理されていません（既存の違反。別 PR で修正予定）"; git checkout -- go.mod go.sum; }
+        run: make check-tidy
 
       # test/it は nestest の実行ログと全行照合する
       - name: Test
