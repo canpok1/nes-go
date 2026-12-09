@@ -160,3 +160,79 @@ func TestConfigRemoveRecent(t *testing.T) {
 func strPtr(s string) *string {
 	return &s
 }
+
+func boolPtr(b bool) *bool {
+	return &b
+}
+
+func TestConfigDisplay(t *testing.T) {
+	tests := []struct {
+		name   string
+		config launcher.Config
+		want   launcher.Display
+	}{
+		{
+			name:   "when nothing is saved, return defaults",
+			config: launcher.Config{},
+			want:   launcher.Display{WindowScale: launcher.DefaultWindowScale, ShowFPS: launcher.DefaultShowFPS},
+		},
+		{
+			name:   "when values are saved, return them",
+			config: launcher.Config{WindowScale: 4, ShowFPS: boolPtr(false), Fullscreen: true},
+			want:   launcher.Display{WindowScale: 4, ShowFPS: false, Fullscreen: true},
+		},
+		{
+			name:   "when window scale is too small, return default",
+			config: launcher.Config{WindowScale: 0.1},
+			want:   launcher.Display{WindowScale: launcher.DefaultWindowScale, ShowFPS: launcher.DefaultShowFPS},
+		},
+		{
+			name:   "when window scale is too large, return default",
+			config: launcher.Config{WindowScale: 100},
+			want:   launcher.Display{WindowScale: launcher.DefaultWindowScale, ShowFPS: launcher.DefaultShowFPS},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.config.Display(); got != tt.want {
+				t.Errorf("wrong display\ngot : %#v\nwant: %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadConfigDisplay(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    launcher.Display
+	}{
+		{
+			name:    "when config was saved before display settings existed, return defaults",
+			content: `{"recent_roms":[],"rom_dir":"/a"}`,
+			want:    launcher.Display{WindowScale: launcher.DefaultWindowScale, ShowFPS: launcher.DefaultShowFPS},
+		},
+		{
+			name:    "when display settings are saved, return them",
+			content: `{"window_scale":1.5,"show_fps":false,"fullscreen":true}`,
+			want:    launcher.Display{WindowScale: 1.5, ShowFPS: false, Fullscreen: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			c, err := launcher.LoadConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := c.Display(); got != tt.want {
+				t.Errorf("wrong display\ngot : %#v\nwant: %#v", got, tt.want)
+			}
+		})
+	}
+}

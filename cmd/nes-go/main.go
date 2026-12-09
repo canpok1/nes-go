@@ -13,13 +13,11 @@ import (
 )
 
 const (
-	LOGLEVEL           = log.LevelInfo
-	SCALE              = 2.5
-	ENABLE_DEBUG_PRINT = true
-	ENABLE_FUNC_NAME   = false
-	FIRST_PC           = 0x0000
-	ENABLE_AUDIO       = true  // false なら音を鳴らさず、フレームの時刻で速さを合わせる（オーディオデバイスが無い環境では false にする）
-	AUDIO_SAMPLE_RATE  = 48000 // 音のサンプルレート（Hz）
+	LOGLEVEL          = log.LevelInfo
+	ENABLE_FUNC_NAME  = false
+	FIRST_PC          = 0x0000
+	ENABLE_AUDIO      = true  // false なら音を鳴らさず、フレームの時刻で速さを合わせる（オーディオデバイスが無い環境では false にする）
+	AUDIO_SAMPLE_RATE = 48000 // 音のサンプルレート（Hz）
 )
 
 func main() {
@@ -52,12 +50,8 @@ func main() {
 		}
 	}
 
-	app := frontend.NewApp(
-		SCALE,
-		"nes-go",
-		ENABLE_DEBUG_PRINT,
-		audioPlayer == nil,
-	)
+	// ウィンドウの大きさ・FPS の表示・フルスクリーンは、メニューの「設定」で変えて保存する（launcher.Config）
+	app := frontend.NewApp("nes-go", audioPlayer == nil)
 
 	pad2 := makePad2()
 	newMachine := func(pad1 domain.Pad, renderer domain.Renderer) launcher.Machine {

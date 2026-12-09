@@ -46,7 +46,6 @@ type App struct {
 	renderer *Renderer
 	launcher *launcher.Launcher
 	title    string
-	scale    float64
 	face     text.Face // メニューの文字のフォント。Run で読み込む
 
 	cursorX, cursorY int              // 前のゲームループでのマウスの位置
@@ -63,6 +62,8 @@ type App struct {
 	touchButtons buttonSet     // 画面のコントローラーで押しているボタン（押した見た目を描くため）
 	touchGate    touchGate     // 画面のコントローラーのボタンをゲームに渡すか
 	center       *ebiten.Image // タッチ操作のときに、ゲーム画面とメニューを描いてから拡大縮小して置く画面
+
+	display displayApplier // 画面の設定（ウィンドウの大きさ・フルスクリーン）を ebiten に反映する
 }
 
 // SetTouchMode ... タッチ操作の画面にする（ブラウザで指で操作する端末のとき、最初の操作より前にコントローラーを出すため）
@@ -87,13 +88,13 @@ func (a *App) SetFileSource(s FileSource) {
 	a.files = s
 }
 
-// NewApp ... scale はウィンドウの大きさ（NES の解像度の何倍か）。waitFrame は NewRenderer と同じ。
+// NewApp ... waitFrame は NewRenderer と同じ。ウィンドウの大きさと FPS の表示は、Launcher の設定（Launcher.Display）に従う。
 // App は domain の interface の実装ではなく、cmd が Renderer() と Run() を呼ぶので、具象型のポインタを返す
-func NewApp(scale float64, title string, enableDebugPrint bool, waitFrame bool) *App {
+func NewApp(title string, waitFrame bool) *App {
 	return &App{
-		renderer:  newRenderer(scale, title, enableDebugPrint, waitFrame),
+		renderer:  newRenderer(launcher.DefaultWindowScale, title, false, waitFrame), // FPS は App が設定に従って出す,
 		title:     title,
-		scale:     scale,
+		display:   displayApplier{window: ebitenWindow{}, browser: isBrowser()},
 		touch:     newTouchController(),
 		touchMenu: newTouchMenu(),
 	}
@@ -113,7 +114,7 @@ func (a *App) Run(l *launcher.Launcher) error {
 		return err
 	}
 	a.face = face
-	ebiten.SetWindowSize(int(float64(domain.ResolutionWidth)*a.scale), int(float64(domain.ResolutionHeight)*a.scale))
+	a.display.apply(l.Display())
 	ebiten.SetWindowTitle(a.title)
 	if err := ebiten.RunGame(a); err != nil {
 		return fmt.Errorf("failed to run game: %w", err)
@@ -137,6 +138,9 @@ func (a *App) Update() error {
 		l.DropFiles(files)
 	}
 
+	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
+		l.ToggleFullscreen()
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) || (l.MenuVisible() && inpututil.IsKeyJustPressed(ebiten.KeyBackspace)) {
 		l.Press(launcher.KeyBack)
 	}
@@ -147,6 +151,9 @@ func (a *App) Update() error {
 		// メニューを開いた瞬間に、動かしていないマウスがカーソルを奪わないよう、閉じているあいだも位置を覚えておく
 		a.moved(ebiten.CursorPosition())
 	}
+
+	// メニューの設定で変えたウィンドウの大きさ・フルスクリーンを反映する
+	a.display.apply(l.Display())
 
 	if l.QuitRequested() {
 		return ebiten.Termination
@@ -320,7 +327,7 @@ func (a *App) drawApp(screen *ebiten.Image) {
 	if !l.MenuVisible() {
 		// メニューを開いているときは、見出しの行の右に出す（drawMenu）
 		defer a.drawRemote(screen, l.Remote(), appHeight-lineHeight)
-		if a.renderer.enableDebugPrint {
+		if l.Display().ShowFPS {
 			ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
 		}
 		if playing, frame, total := l.Playback(); playing {

@@ -136,6 +136,24 @@ func (l *Launcher) Config() Config {
 	return *l.config
 }
 
+// Display ... いまの画面の設定（ウィンドウの大きさ・FPS の表示・フルスクリーン）。フロントエンドが毎フレーム見て画面に反映する
+func (l *Launcher) Display() Display {
+	return l.config.Display()
+}
+
+// ToggleFullscreen ... フルスクリーンを切り替えて保存する（ショートカットキー）。ブラウザでは何もしない
+func (l *Launcher) ToggleFullscreen() {
+	if l.opts.Browser != nil {
+		return
+	}
+	l.config.Fullscreen = !l.config.Fullscreen
+	l.saveConfig()
+	if l.visible {
+		// 設定の画面を開いていたら、オン・オフの表示を変える
+		l.top().rebuild()
+	}
+}
+
 // Running ... ROM を動かしているか
 func (l *Launcher) Running() bool {
 	return l.session != nil
@@ -619,14 +637,77 @@ func (l *Launcher) mainPage() *page {
 		if l.opts.Browser != nil {
 			// ブラウザではフォルダをたどれず、アプリを終えることもない
 			p.add("ROM ファイルを選んで開く...", func() { l.opts.Browser.PickFile(ROMExt) })
+			p.add("設定...", func() { l.push(l.settingsPage()) })
 			return
 		}
 		if l.config.ROMDir != "" {
 			p.add("ROM のフォルダ: "+l.config.ROMDir, func() { l.push(l.folderPage()) })
 		}
 		p.add("フォルダをたどって選ぶ...", func() { l.push(l.browsePage(l.browseStart(), browseROM, nil)) })
+		p.add("設定...", func() { l.push(l.settingsPage()) })
 		p.add("終了", func() { l.quit = true })
 	}}
+}
+
+// onOff ... 設定の画面に出すオン・オフ
+func onOff(b bool) string {
+	if b {
+		return "オン"
+	}
+	return "オフ"
+}
+
+// scaleLabel ... ウィンドウの大きさの項目に出す文字（倍率と、そのときのウィンドウの大きさ）
+func scaleLabel(scale float64) string {
+	return fmt.Sprintf("%g 倍（%dx%d）", scale, int(float64(domain.ResolutionWidth)*scale), int(float64(domain.ResolutionHeight)*scale))
+}
+
+// settingsPage ... 画面の設定を変える画面。変えたらすぐに保存し、フロントエンドが次のフレームで反映する。
+// ブラウザではウィンドウの大きさはページが決めるので、FPS の表示だけを出す
+func (l *Launcher) settingsPage() *page {
+	return &page{build: func(p *page) {
+		p.title = "設定"
+		d := l.Display()
+		if l.opts.Browser == nil {
+			p.add("ウィンドウの大きさ: "+scaleLabel(d.WindowScale), func() { l.push(l.windowScalePage()) })
+			p.add("フルスクリーン: "+onOff(d.Fullscreen)+"（F11 でも切り替えられます）", func() {
+				l.ToggleFullscreen()
+			})
+		}
+		p.add("FPS の表示: "+onOff(d.ShowFPS), func() {
+			show := !d.ShowFPS
+			l.config.ShowFPS = &show
+			l.saveConfig()
+			l.top().rebuild()
+		})
+		p.add("戻る", l.back)
+	}}
+}
+
+// windowScalePage ... ウィンドウの大きさを選ぶ画面
+func (l *Launcher) windowScalePage() *page {
+	p := &page{build: func(p *page) {
+		p.title = "ウィンドウの大きさ"
+		current := l.Display().WindowScale
+		for _, scale := range WindowScales {
+			label := scaleLabel(scale)
+			if scale == current {
+				label += "  ← いまの大きさ"
+			}
+			p.add(label, func() {
+				l.config.WindowScale = scale
+				l.saveConfig()
+				l.back()
+			})
+		}
+	}}
+	// 最初はいまの大きさにカーソルを合わせる
+	for i, scale := range WindowScales {
+		if scale == l.Display().WindowScale {
+			p.cursor = i
+		}
+	}
+	return p
 }
 
 func (l *Launcher) recentPage() *page {

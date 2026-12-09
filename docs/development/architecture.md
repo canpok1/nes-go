@@ -33,7 +33,7 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   fonts/mplus1p/      同梱フォント M PLUS 1p（SIL Open Font License 1.1。入手元とライセンス文も置く）
   browser_js.go       ブラウザ版だけ。localStorage（launcher.Storage の実装）と、ページのファイルを選ぶ画面から届くファイルの受け取り、ファイルのダウンロード（SaveFile）、指で操作する端末かの判定（IsTouchDevice）
   audio_js.go・audio_other.go  音のリングバッファの上限（ブラウザとデスクトップで違う）
-pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
+pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM・画面の設定（ウィンドウの大きさ・フルスクリーン・FPS の表示）の保存。
                       ブラウザ版（BrowserOptions）では ROM を中身で受け取り、設定と最近使った ROM の中身を Storage に置く。
                       ゲーム中の入力スクリプトの再生（pkg/headless の PlaybackPad）と、状態の保存・読み込みの指示（state.go。ブラウザ版の保存は BrowserOptions.SaveFile）。ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
                       AI など外から人間と同じ操作を頼む窓口 Remote（remote.go。ボタン・画面の写し・メニューの各項目。ゲームループの Update の中で順に行う）
@@ -96,7 +96,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
 | `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`（`ScriptPad`・`PlaybackPad`）・`AudioSink`（`WAVSink`・`VideoWriter`））と入力スクリプトの解析。`PlaybackPad` は手で操作するパッドを包んで入力スクリプトの再生と切り替える（キーボードは包んだパッドが読む）。`VideoWriter` だけは PATH 上の ffmpeg を子プロセスで動かし、一時ファイルを作る。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
-| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、状態のファイルの保存・読み込みの指示（state.go）、設定ファイル。ブラウザ版の設定（`BrowserOptions`）と、設定・ROM の中身の置き場所の interface（`Storage`）。外から人間と同じ操作を頼む窓口 `Remote`（remote.go。ボタン・画面の写し・メニューの各項目と「AI 操作中」の表示に使う状態）。描き方とキーの割り当ては `pkg/frontend`（`app.go`・`font.go`）が持つ |
+| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、状態のファイルの保存・読み込みの指示（state.go）、設定ファイルと設定の画面（画面の設定は `Launcher.Display` で返し、`pkg/frontend` の `display.go` が変わったときだけウィンドウへ反映する）。ブラウザ版の設定（`BrowserOptions`）と、設定・ROM の中身の置き場所の interface（`Storage`）。外から人間と同じ操作を頼む窓口 `Remote`（remote.go。ボタン・画面の写し・メニューの各項目と「AI 操作中」の表示に使う状態）。描き方とキーの割り当ては `pkg/frontend`（`app.go`・`font.go`）が持つ |
 | `pkg/mcpserver` | MCP のツールの定義と、ツールの入力を `Controller`（`launcher.Remote` が満たす）の呼び出しに直す処理。ミリ秒→フレーム数の換算・状態の文章化。`New` は SDK の `*mcp.Server` を返す |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 
