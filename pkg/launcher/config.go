@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 )
@@ -39,11 +40,12 @@ type Display struct {
 	Fullscreen  bool    // フルスクリーンにするか
 }
 
-// Display ... 画面の設定を、書いていない値・範囲外の値を既定値で埋めて返す（手で書き換えた設定ファイルでも、画面が消えるほど小さくしない）
+// Display ... 画面の設定を、書いていない値・範囲外の値を既定値で埋めて返す（手で書き換えた設定ファイルでも、画面が消えるほど小さくしない）。
+// 一覧に無い倍率は、一覧のいちばん近いものにする（設定の画面でいまの大きさが分かるように）
 func (c *Config) Display() Display {
 	d := Display{WindowScale: DefaultWindowScale, ShowFPS: DefaultShowFPS, Fullscreen: c.Fullscreen}
 	if c.WindowScale >= WindowScales[0] && c.WindowScale <= WindowScales[len(WindowScales)-1] {
-		d.WindowScale = c.WindowScale
+		d.WindowScale = nearestScale(c.WindowScale)
 	}
 	if c.ShowFPS != nil {
 		d.ShowFPS = *c.ShowFPS
@@ -120,4 +122,15 @@ func (c *Config) RemoveRecent(romPath string) {
 		}
 	}
 	c.RecentROMs = list
+}
+
+// nearestScale ... WindowScales のうち scale にいちばん近いもの（同じだけ離れていれば小さいほう）
+func nearestScale(scale float64) float64 {
+	best := WindowScales[0]
+	for _, s := range WindowScales {
+		if math.Abs(s-scale) < math.Abs(best-scale) {
+			best = s
+		}
+	}
+	return best
 }

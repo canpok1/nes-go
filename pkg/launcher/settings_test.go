@@ -204,3 +204,89 @@ func TestBrowserLauncherSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestLauncherWindowScalesFitScreen(t *testing.T) {
+	tests := []struct {
+		name      string
+		config    *launcher.Config
+		width     int // SetScreenSize に渡す画面の大きさ（0 なら呼ばない）
+		height    int
+		wantItems []string
+	}{
+		{
+			name:   "when screen is small, show only sizes that fit",
+			width:  1366,
+			height: 768,
+			wantItems: []string{
+				"1 倍（256x240）",
+				"1.5 倍（384x360）",
+				"2 倍（512x480）",
+				"2.5 倍（640x600）  ← いまの大きさ",
+			},
+		},
+		{
+			name:   "when current size does not fit, still show it",
+			config: &launcher.Config{WindowScale: 4},
+			width:  1366,
+			height: 768,
+			wantItems: []string{
+				"1 倍（256x240）",
+				"1.5 倍（384x360）",
+				"2 倍（512x480）",
+				"2.5 倍（640x600）",
+				"4 倍（1024x960）  ← いまの大きさ",
+			},
+		},
+		{
+			name:   "when screen is too small for any size, show smallest one",
+			config: &launcher.Config{WindowScale: 1},
+			width:  200,
+			height: 200,
+			wantItems: []string{
+				"1 倍（256x240）  ← いまの大きさ",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLauncher(t, t.TempDir(), &fakeFactory{}, tt.config)
+			if tt.width > 0 {
+				l.SetScreenSize(tt.width, tt.height)
+			}
+			openSettings(t, l)
+			l.Press(launcher.KeyEnter)
+			v := l.View(20)
+			if !reflect.DeepEqual(v.Items, tt.wantItems) {
+				t.Errorf("wrong items\ngot : %#v\nwant: %#v", v.Items, tt.wantItems)
+			}
+		})
+	}
+}
+
+func TestLauncherSetFullscreen(t *testing.T) {
+	tests := []struct {
+		name   string
+		config *launcher.Config
+		set    bool
+		want   bool
+	}{
+		{name: "when os leaves fullscreen, save it", config: &launcher.Config{Fullscreen: true}, set: false, want: false},
+		{name: "when os enters fullscreen, save it", config: nil, set: true, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			l := newLauncher(t, dir, &fakeFactory{}, tt.config)
+			l.SetFullscreen(tt.set)
+			saved, err := launcher.LoadConfig(filepath.Join(dir, "config.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := saved.Display().Fullscreen; got != tt.want {
+				t.Errorf("wrong saved fullscreen\ngot : %v\nwant: %v", got, tt.want)
+			}
+		})
+	}
+}

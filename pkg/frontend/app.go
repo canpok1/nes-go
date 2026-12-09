@@ -92,7 +92,7 @@ func (a *App) SetFileSource(s FileSource) {
 // App は domain の interface の実装ではなく、cmd が Renderer() と Run() を呼ぶので、具象型のポインタを返す
 func NewApp(title string, waitFrame bool) *App {
 	return &App{
-		renderer:  newRenderer(launcher.DefaultWindowScale, title, false, waitFrame), // FPS は App が設定に従って出す,
+		renderer:  newRenderer(launcher.DefaultWindowScale, title, false, waitFrame), // FPS は App が設定に従って出す
 		title:     title,
 		display:   displayApplier{window: ebitenWindow{}, browser: isBrowser()},
 		touch:     newTouchController(),
@@ -114,7 +114,7 @@ func (a *App) Run(l *launcher.Launcher) error {
 		return err
 	}
 	a.face = face
-	a.display.apply(l.Display())
+	a.applyDisplay(l)
 	ebiten.SetWindowTitle(a.title)
 	if err := ebiten.RunGame(a); err != nil {
 		return fmt.Errorf("failed to run game: %w", err)
@@ -153,12 +153,26 @@ func (a *App) Update() error {
 	}
 
 	// メニューの設定で変えたウィンドウの大きさ・フルスクリーンを反映する
-	a.display.apply(l.Display())
+	a.applyDisplay(l)
 
 	if l.QuitRequested() {
 		return ebiten.Termination
 	}
 	return nil
+}
+
+// applyDisplay ... 画面の設定をウィンドウに反映する。OS の操作でフルスクリーンが変わっていたら、設定をそれに合わせる
+func (a *App) applyDisplay(l *launcher.Launcher) {
+	if a.display.browser {
+		return
+	}
+	// 設定の画面で、画面に収まるウィンドウの大きさだけを出すため
+	if m := ebiten.Monitor(); m != nil {
+		l.SetScreenSize(m.Size())
+	}
+	if fullscreen, changed := a.display.apply(l.Display()); changed {
+		l.SetFullscreen(fullscreen)
+	}
 }
 
 // updateTouch ... 指の位置を画面のコントローラーとメニューの操作に直す

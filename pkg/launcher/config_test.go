@@ -182,6 +182,11 @@ func TestConfigDisplay(t *testing.T) {
 			want:   launcher.Display{WindowScale: 4, ShowFPS: false, Fullscreen: true},
 		},
 		{
+			name:   "when window scale is not in the list, return nearest one",
+			config: launcher.Config{WindowScale: 1.3},
+			want:   launcher.Display{WindowScale: 1.5, ShowFPS: launcher.DefaultShowFPS},
+		},
+		{
 			name:   "when window scale is too small, return default",
 			config: launcher.Config{WindowScale: 0.1},
 			want:   launcher.Display{WindowScale: launcher.DefaultWindowScale, ShowFPS: launcher.DefaultShowFPS},

@@ -29,6 +29,7 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
   app.go              ウィンドウ（ebiten.Game の実装）。ゲームの画面にメニューを重ねて描き、キー・マウス・ドラッグ&ドロップを pkg/launcher に渡す
   touch.go            タッチ操作。横長の画面の中央にゲーム画面、左に十字キー、右に SELECT・START と B・A を置き、指の位置をパッドのボタン（touchPad）と
                       メニューの操作に直す。touch_draw.go がコントローラーを描く。一度でも画面を触るか、指で操作する端末のブラウザ版で有効になる
+  display.go          画面の設定（ウィンドウの大きさ・フルスクリーン）を、変わったときだけ ebiten のウィンドウに反映する。OS の操作でフルスクリーンが変わったら設定に合わせる
   font.go             メニューの文字のフォント（fonts/ を go:embed で埋め込む）の読み込みと、描いた幅での文字列の切り詰め
   fonts/mplus1p/      同梱フォント M PLUS 1p（SIL Open Font License 1.1。入手元とライセンス文も置く）
   browser_js.go       ブラウザ版だけ。localStorage（launcher.Storage の実装）と、ページのファイルを選ぶ画面から届くファイルの受け取り、ファイルのダウンロード（SaveFile）、指で操作する端末かの判定（IsTouchDevice）
@@ -96,7 +97,7 @@ ebiten（v2）を差し替えたり更新したりするときに書き換える
 | `pkg/impl/component` | `pkg/impl` の中だけで使う部品（コミット「implパッケージ外で使わないものをcomponentパッケージに集約」）。コンストラクタは具象型のポインタを返す（`NewCPURegisters() *CPURegisters`） |
 | `pkg/frontend` | 描画・入力・音など、ebiten を使う domain の interface の実装（`Renderer`・`Pad`・`AudioSink`）。コンストラクタは domain の interface 型を返す |
 | `pkg/headless` | 画面もキーボードも使わない domain の interface の実装（`Renderer`・`Pad`（`ScriptPad`・`PlaybackPad`）・`AudioSink`（`WAVSink`・`VideoWriter`））と入力スクリプトの解析。`PlaybackPad` は手で操作するパッドを包んで入力スクリプトの再生と切り替える（キーボードは包んだパッドが読む）。`VideoWriter` だけは PATH 上の ffmpeg を子プロセスで動かし、一時ファイルを作る。ebiten に依存しないので `make test-core` の対象になる。`Frame()` などを呼べるよう、コンストラクタは具象型のポインタを返す |
-| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、状態のファイルの保存・読み込みの指示（state.go）、設定ファイルと設定の画面（画面の設定は `Launcher.Display` で返し、`pkg/frontend` の `display.go` が変わったときだけウィンドウへ反映する）。ブラウザ版の設定（`BrowserOptions`）と、設定・ROM の中身の置き場所の interface（`Storage`）。外から人間と同じ操作を頼む窓口 `Remote`（remote.go。ボタン・画面の写し・メニューの各項目と「AI 操作中」の表示に使う状態）。描き方とキーの割り当ては `pkg/frontend`（`app.go`・`font.go`）が持つ |
+| `pkg/launcher` | メニューの画面の中身（項目・カーソル・スクロール）と操作、NES を回す goroutine の開始・一時停止・停止、入力スクリプトの読み込みと再生の指示、状態のファイルの保存・読み込みの指示（state.go）、設定ファイルと設定の画面（画面の設定は `Launcher.Display` で返し、`pkg/frontend` の `display.go` が変わったときだけウィンドウへ反映する）。ブラウザ版の設定（`BrowserOptions`）と、設定・ROM の中身の置き場所の interface（`Storage`）。外から人間と同じ操作を頼む窓口 `Remote`（remote.go。ボタン・画面の写し・メニューの各項目と「AI 操作中」の表示に使う状態）。描き方とキーの割り当て（フルスクリーンの F11 を含む）は `pkg/frontend`（`app.go`・`font.go`）が持つ |
 | `pkg/mcpserver` | MCP のツールの定義と、ツールの入力を `Controller`（`launcher.Remote` が満たす）の呼び出しに直す処理。ミリ秒→フレーム数の換算・状態の文章化。`New` は SDK の `*mcp.Server` を返す |
 | `pkg/impl/instruction` | CPU 命令。追加方法は [coding-rules.md](./coding-rules.md#cpu-命令の追加変更) |
 

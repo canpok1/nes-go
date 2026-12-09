@@ -104,6 +104,8 @@ type Launcher struct {
 	quit       bool
 	rows       int // 直近の View で見えていた行数（ページ送りの幅）
 
+	screenWidth, screenHeight int // 画面（モニタ）の大きさ（SetScreenSize）。0 なら分からない
+
 	pendingState *stateFile // ブラウザで、入力スクリプトのファイルを選んだら先に読み込む状態（stateChoicePage で選ぶ）
 }
 
@@ -143,15 +145,25 @@ func (l *Launcher) Display() Display {
 
 // ToggleFullscreen ... フルスクリーンを切り替えて保存する（ショートカットキー）。ブラウザでは何もしない
 func (l *Launcher) ToggleFullscreen() {
-	if l.opts.Browser != nil {
+	l.SetFullscreen(!l.config.Fullscreen)
+}
+
+// SetFullscreen ... フルスクリーンにするかを保存する（ショートカットキーや、OS の操作でフルスクリーンを抜けたとき）。ブラウザでは何もしない
+func (l *Launcher) SetFullscreen(on bool) {
+	if l.opts.Browser != nil || l.config.Fullscreen == on {
 		return
 	}
-	l.config.Fullscreen = !l.config.Fullscreen
+	l.config.Fullscreen = on
 	l.saveConfig()
 	if l.visible {
 		// 設定の画面を開いていたら、オン・オフの表示を変える
 		l.top().rebuild()
 	}
+}
+
+// SetScreenSize ... 画面（モニタ）の大きさ。ウィンドウの大きさの一覧に、画面に収まるものだけを出すために使う。0 なら分からない（すべて出す）
+func (l *Launcher) SetScreenSize(width, height int) {
+	l.screenWidth, l.screenHeight = width, height
 }
 
 // Running ... ROM を動かしているか
@@ -684,12 +696,36 @@ func (l *Launcher) settingsPage() *page {
 	}}
 }
 
+// screenMargin ... ウィンドウの大きさの一覧に出すとき、画面の高さから引いておく大きさ（タイトルバー・メニューバー・Dock・タスクバーのぶん）
+const screenMargin = 120
+
+// fitsScreen ... scale 倍のウィンドウが画面に収まるか。画面の大きさが分からなければ収まるとみなす
+func (l *Launcher) fitsScreen(scale float64) bool {
+	if l.screenWidth <= 0 || l.screenHeight <= 0 {
+		return true
+	}
+	return float64(domain.ResolutionWidth)*scale <= float64(l.screenWidth) &&
+		float64(domain.ResolutionHeight)*scale <= float64(l.screenHeight-screenMargin)
+}
+
+// windowScales ... ウィンドウの大きさの一覧に出す倍率。画面に収まらないものは出さない（いちばん小さいものと、いまの大きさは出す）
+func (l *Launcher) windowScales() []float64 {
+	current := l.Display().WindowScale
+	var scales []float64
+	for i, scale := range WindowScales {
+		if i == 0 || scale == current || l.fitsScreen(scale) {
+			scales = append(scales, scale)
+		}
+	}
+	return scales
+}
+
 // windowScalePage ... ウィンドウの大きさを選ぶ画面
 func (l *Launcher) windowScalePage() *page {
 	p := &page{build: func(p *page) {
 		p.title = "ウィンドウの大きさ"
 		current := l.Display().WindowScale
-		for _, scale := range WindowScales {
+		for _, scale := range l.windowScales() {
 			label := scaleLabel(scale)
 			if scale == current {
 				label += "  ← いまの大きさ"
@@ -702,7 +738,7 @@ func (l *Launcher) windowScalePage() *page {
 		}
 	}}
 	// 最初はいまの大きさにカーソルを合わせる
-	for i, scale := range WindowScales {
+	for i, scale := range l.windowScales() {
 		if scale == l.Display().WindowScale {
 			p.cursor = i
 		}
