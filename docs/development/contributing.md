@@ -18,7 +18,7 @@
 
 ```bash
 # 実行（引数に ROM のパス）
-go run ./cmd/nes-go [ROMファイルのパス]   # ROM を省くとメニューから選ぶ
+go run ./cmd/nes-go [-mcp localhost:8765] [ROMファイルのパス]   # ROM を省くとメニューから選ぶ。-mcp で AI が MCP で操作できる
 
 # 画面を出さずに ROM を動かし、入力スクリプトどおりにパッドを押して PNG を保存する（後述）
 go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>

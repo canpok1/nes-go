@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"nes-go/pkg/domain"
 	"nes-go/pkg/frontend"
 	"nes-go/pkg/impl"
@@ -22,6 +23,9 @@ const (
 )
 
 func main() {
+	mcpAddr := flag.String("mcp", "", "AI（Claude など）が MCP で操作できるようにする。待ち受けるアドレス（localhost だけ。例: localhost:8765）")
+	flag.Parse()
+
 	log.SetOutput(os.Stdout)
 	log.SetLogLevel(LOGLEVEL)
 	log.SetEnableFuncName(ENABLE_FUNC_NAME)
@@ -90,9 +94,19 @@ func main() {
 	l := launcher.New(opts)
 
 	// ROM を指定して起動したときは、すぐに動かす。指定が無ければ（または開けなければ）メニューから選ぶ
-	if len(os.Args) >= 2 {
-		if err := l.Open(os.Args[1]); err != nil {
+	if flag.NArg() > 1 {
+		// flag はROM のパスより後ろのフラグを読まないので、気づけるように知らせる
+		log.Warn("ignored arguments after the rom path, flags must come before it; args: %v", flag.Args()[1:])
+	}
+	if flag.NArg() >= 1 {
+		if err := l.Open(flag.Arg(0)); err != nil {
 			log.Warn("%v", err)
+		}
+	}
+
+	if *mcpAddr != "" {
+		if err := startMCP(*mcpAddr, l.Remote()); err != nil {
+			panic(err)
 		}
 	}
 
