@@ -104,6 +104,8 @@ type Launcher struct {
 	quit       bool
 	rows       int // 直近の View で見えていた行数（ページ送りの幅）
 
+	screenWidth, screenHeight int // 画面（モニタ）の大きさ（SetScreenSize）。0 なら分からない
+
 	pendingState *stateFile // ブラウザで、入力スクリプトのファイルを選んだら先に読み込む状態（stateChoicePage で選ぶ）
 }
 
@@ -134,6 +136,34 @@ func New(opts Options) *Launcher {
 // Config ... いまの設定
 func (l *Launcher) Config() Config {
 	return *l.config
+}
+
+// Display ... いまの画面の設定（ウィンドウの大きさ・FPS の表示・フルスクリーン）。フロントエンドが毎フレーム見て画面に反映する
+func (l *Launcher) Display() Display {
+	return l.config.Display()
+}
+
+// ToggleFullscreen ... フルスクリーンを切り替えて保存する（ショートカットキー）。ブラウザでは何もしない
+func (l *Launcher) ToggleFullscreen() {
+	l.SetFullscreen(!l.config.Fullscreen)
+}
+
+// SetFullscreen ... フルスクリーンにするかを保存する（ショートカットキーや、OS の操作でフルスクリーンを抜けたとき）。ブラウザでは何もしない
+func (l *Launcher) SetFullscreen(on bool) {
+	if l.opts.Browser != nil || l.config.Fullscreen == on {
+		return
+	}
+	l.config.Fullscreen = on
+	l.saveConfig()
+	if l.visible {
+		// 設定の画面を開いていたら、オン・オフの表示を変える
+		l.top().rebuild()
+	}
+}
+
+// SetScreenSize ... 画面（モニタ）の大きさ。ウィンドウの大きさの一覧に、画面に収まるものだけを出すために使う。0 なら分からない（すべて出す）
+func (l *Launcher) SetScreenSize(width, height int) {
+	l.screenWidth, l.screenHeight = width, height
 }
 
 // Running ... ROM を動かしているか
@@ -619,14 +649,101 @@ func (l *Launcher) mainPage() *page {
 		if l.opts.Browser != nil {
 			// ブラウザではフォルダをたどれず、アプリを終えることもない
 			p.add("ROM ファイルを選んで開く...", func() { l.opts.Browser.PickFile(ROMExt) })
+			p.add("設定...", func() { l.push(l.settingsPage()) })
 			return
 		}
 		if l.config.ROMDir != "" {
 			p.add("ROM のフォルダ: "+l.config.ROMDir, func() { l.push(l.folderPage()) })
 		}
 		p.add("フォルダをたどって選ぶ...", func() { l.push(l.browsePage(l.browseStart(), browseROM, nil)) })
+		p.add("設定...", func() { l.push(l.settingsPage()) })
 		p.add("終了", func() { l.quit = true })
 	}}
+}
+
+// onOff ... 設定の画面に出すオン・オフ
+func onOff(b bool) string {
+	if b {
+		return "オン"
+	}
+	return "オフ"
+}
+
+// scaleLabel ... ウィンドウの大きさの項目に出す文字（倍率と、そのときのウィンドウの大きさ）
+func scaleLabel(scale float64) string {
+	return fmt.Sprintf("%g 倍（%dx%d）", scale, int(float64(domain.ResolutionWidth)*scale), int(float64(domain.ResolutionHeight)*scale))
+}
+
+// settingsPage ... 画面の設定を変える画面。変えたらすぐに保存し、フロントエンドが次のフレームで反映する。
+// ブラウザではウィンドウの大きさはページが決めるので、FPS の表示だけを出す
+func (l *Launcher) settingsPage() *page {
+	return &page{build: func(p *page) {
+		p.title = "設定"
+		d := l.Display()
+		if l.opts.Browser == nil {
+			p.add("ウィンドウの大きさ: "+scaleLabel(d.WindowScale), func() { l.push(l.windowScalePage()) })
+			p.add("フルスクリーン: "+onOff(d.Fullscreen)+"（F11 でも切り替えられます）", func() {
+				l.ToggleFullscreen()
+			})
+		}
+		p.add("FPS の表示: "+onOff(d.ShowFPS), func() {
+			show := !d.ShowFPS
+			l.config.ShowFPS = &show
+			l.saveConfig()
+			l.top().rebuild()
+		})
+		p.add("戻る", l.back)
+	}}
+}
+
+// screenMargin ... ウィンドウの大きさの一覧に出すとき、画面の高さから引いておく大きさ（タイトルバー・メニューバー・Dock・タスクバーのぶん）
+const screenMargin = 120
+
+// fitsScreen ... scale 倍のウィンドウが画面に収まるか。画面の大きさが分からなければ収まるとみなす
+func (l *Launcher) fitsScreen(scale float64) bool {
+	if l.screenWidth <= 0 || l.screenHeight <= 0 {
+		return true
+	}
+	return float64(domain.ResolutionWidth)*scale <= float64(l.screenWidth) &&
+		float64(domain.ResolutionHeight)*scale <= float64(l.screenHeight-screenMargin)
+}
+
+// windowScales ... ウィンドウの大きさの一覧に出す倍率。画面に収まらないものは出さない（いちばん小さいものと、いまの大きさは出す）
+func (l *Launcher) windowScales() []float64 {
+	current := l.Display().WindowScale
+	var scales []float64
+	for i, scale := range WindowScales {
+		if i == 0 || scale == current || l.fitsScreen(scale) {
+			scales = append(scales, scale)
+		}
+	}
+	return scales
+}
+
+// windowScalePage ... ウィンドウの大きさを選ぶ画面
+func (l *Launcher) windowScalePage() *page {
+	p := &page{build: func(p *page) {
+		p.title = "ウィンドウの大きさ"
+		current := l.Display().WindowScale
+		for _, scale := range l.windowScales() {
+			label := scaleLabel(scale)
+			if scale == current {
+				label += "  ← いまの大きさ"
+			}
+			p.add(label, func() {
+				l.config.WindowScale = scale
+				l.saveConfig()
+				l.back()
+			})
+		}
+	}}
+	// 最初はいまの大きさにカーソルを合わせる
+	for i, scale := range l.windowScales() {
+		if scale == l.Display().WindowScale {
+			p.cursor = i
+		}
+	}
+	return p
 }
 
 func (l *Launcher) recentPage() *page {

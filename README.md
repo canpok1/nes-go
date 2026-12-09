@@ -40,7 +40,9 @@ ROM を指定せずに起動するとメニューが出ます。ROM は次のど
 
 別の ROM の状態は読み込めません。ブラウザ版では、「状態を保存する」でファイルをダウンロードし、「状態のファイルを選んで読み込む...」でそのファイルを選びます。
 
-最近使った ROM と ROM のフォルダは、OS の設定フォルダ（macOS は `~/Library/Application Support/nes-go/config.json`、Windows は `%AppData%\nes-go\config.json`、Linux は `~/.config/nes-go/config.json`）に保存します。メニューは日本語で表示し、日本語のファイル名もそのまま出ます（フォントは [M PLUS 1p](pkg/frontend/fonts/mplus1p/README.md)。収録されていない一部の漢字や記号は □ になります）。
+メニューの「設定...」で、ウィンドウの大きさ（NES の画面の 1〜4 倍。画面に収まらない大きさは出しません）、フルスクリーン、左上の FPS の表示を変えられます。変えるとすぐに画面に反映し、次に起動したときも同じ設定で始まります。フルスクリーンはゲーム中でも F11 で切り替えられます（macOS では fn+F11。OS の操作でフルスクリーンを抜けたときも、設定はそれに合わせます）。ブラウザ版では大きさはページが決めるため、FPS の表示だけを変えられます。
+
+最近使った ROM・ROM のフォルダ・画面の設定は、OS の設定フォルダ（macOS は `~/Library/Application Support/nes-go/config.json`、Windows は `%AppData%\nes-go\config.json`、Linux は `~/.config/nes-go/config.json`）に保存します。メニューは日本語で表示し、日本語のファイル名もそのまま出ます（フォントは [M PLUS 1p](pkg/frontend/fonts/mplus1p/README.md)。収録されていない一部の漢字や記号は □ になります）。
 
 macOS では署名していないため、初回は次のコマンドで隔離属性を外してから実行してください。
 

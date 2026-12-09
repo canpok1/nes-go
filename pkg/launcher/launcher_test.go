@@ -190,12 +190,12 @@ func TestLauncherMainMenu(t *testing.T) {
 		{
 			name:      "when nothing is saved, show browse and quit",
 			config:    nil,
-			wantItems: []string{"フォルダをたどって選ぶ...", "終了"},
+			wantItems: []string{"フォルダをたどって選ぶ...", "設定...", "終了"},
 		},
 		{
 			name:      "when recent roms and rom folder are saved, show them",
 			config:    &launcher.Config{RecentROMs: []string{"/a/b.nes"}, ROMDir: "/roms"},
-			wantItems: []string{"最近使った ROM", "ROM のフォルダ: /roms", "フォルダをたどって選ぶ...", "終了"},
+			wantItems: []string{"最近使った ROM", "ROM のフォルダ: /roms", "フォルダをたどって選ぶ...", "設定...", "終了"},
 		},
 	}
 
@@ -392,7 +392,7 @@ func TestLauncherPause(t *testing.T) {
 			name:        "when esc is pressed in game, open menu and pause",
 			keys:        []launcher.Key{launcher.KeyBack},
 			wantVisible: true,
-			wantItems:   []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトを再生する...", "状態を保存する", "保存した状態を読み込む...", "最近使った ROM", "フォルダをたどって選ぶ...", "終了"},
+			wantItems:   []string{"ゲームに戻る", "電源を入れ直す（この ROM を最初から動かす）", "入力スクリプトを再生する...", "状態を保存する", "保存した状態を読み込む...", "最近使った ROM", "フォルダをたどって選ぶ...", "設定...", "終了"},
 		},
 		{
 			name:        "when esc is pressed in menu, close it and resume",
@@ -596,7 +596,7 @@ func TestLauncherBrowse(t *testing.T) {
 		{
 			name:       "when back is pressed, show rom folder in main menu",
 			keys:       []launcher.Key{launcher.KeyBack},
-			wantItems:  []string{"ROM のフォルダ: " + games, "フォルダをたどって選ぶ...", "終了"},
+			wantItems:  []string{"ROM のフォルダ: " + games, "フォルダをたどって選ぶ...", "設定...", "終了"},
 			wantROMDir: games,
 		},
 		{
@@ -747,7 +747,7 @@ func TestLauncherQuit(t *testing.T) {
 		keys []launcher.Key
 		want bool
 	}{
-		{name: "when quit is chosen, request quit", keys: []launcher.Key{launcher.KeyDown, launcher.KeyEnter}, want: true},
+		{name: "when quit is chosen, request quit", keys: []launcher.Key{launcher.KeyDown, launcher.KeyDown, launcher.KeyEnter}, want: true},
 		{name: "when only cursor is moved, do not request quit", keys: []launcher.Key{launcher.KeyDown}, want: false},
 	}
 
