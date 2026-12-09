@@ -25,8 +25,14 @@ type stateFile struct {
 // パスで開いた ROM なら、ROM と同じフォルダに「ROM の名前-日時.json」で書く。ブラウザでは BrowserOptions.SaveFile に渡す（ダウンロード）。
 // 結果はメニューのメッセージに出す
 func (l *Launcher) SaveState() error {
+	_, err := l.saveState()
+	return err
+}
+
+// saveState ... SaveState と同じ。パスで開いた ROM なら、書いたファイルのパスも返す（ブラウザでは空）
+func (l *Launcher) saveState() (string, error) {
 	if l.session == nil {
-		return errors.New("failed to save state, rom is not running")
+		return "", errors.New("failed to save state, rom is not running")
 	}
 	var data []byte
 	if err := l.session.runPaused(func(m Machine) error {
@@ -35,7 +41,7 @@ func (l *Launcher) SaveState() error {
 		return err
 	}); err != nil {
 		l.message = fmt.Sprintf("状態を保存できませんでした: %v", err)
-		return fmt.Errorf("failed to save state: %w", err)
+		return "", fmt.Errorf("failed to save state: %w", err)
 	}
 
 	base := strings.TrimSuffix(filepath.Base(l.session.romPath), filepath.Ext(l.session.romPath))
@@ -43,24 +49,24 @@ func (l *Launcher) SaveState() error {
 	if l.opts.Browser != nil {
 		if l.opts.Browser.SaveFile == nil {
 			l.message = "このブラウザでは状態を保存できません"
-			return errors.New("failed to save state, save file is not available")
+			return "", errors.New("failed to save state, save file is not available")
 		}
 		if err := l.opts.Browser.SaveFile(name, data); err != nil {
 			l.message = fmt.Sprintf("状態を保存できませんでした: %v", err)
-			return fmt.Errorf("failed to save state; name: %v: %w", name, err)
+			return "", fmt.Errorf("failed to save state; name: %v: %w", name, err)
 		}
 		l.message = fmt.Sprintf("状態をダウンロードしました: %v", name)
-		return nil
+		return "", nil
 	}
 	path, err := writeNewFile(filepath.Dir(l.session.romPath), name, data)
 	if err != nil {
 		l.message = fmt.Sprintf("状態を保存できませんでした: %v", err)
-		return fmt.Errorf("failed to write state: %w", err)
+		return "", fmt.Errorf("failed to write state: %w", err)
 	}
 	name = filepath.Base(path)
 	log.Info("state saved: %v", path)
 	l.message = fmt.Sprintf("状態を保存しました: %v", name)
-	return nil
+	return path, nil
 }
 
 // writeNewFile ... dir に name で data を書く。同じ名前のファイルがあれば上書きせず、「-2」「-3」…を付けた名前で書く

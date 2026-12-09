@@ -56,6 +56,34 @@ Windows では `nes-go.exe` をダブルクリックするとメニューから�
 nes-go.exe <ROMファイルのパス>
 ```
 
+### AI（Claude など）に操作させる（MCP）
+
+`-mcp` を付けて起動すると、MCP（Model Context Protocol）で AI がウィンドウを操作できるようになります。AI ができるのは人間がウィンドウでできることだけです（画面を見る・コントローラーのボタンを押す・メニューの各項目）。RAM を読む・1 フレームずつ進めるといったデバッグ向けの操作はありません（それらは `cmd/nes-headless` で行います）。待ち受けるのは同じ PC の中（localhost）からの接続だけです。
+
+```
+./nes-go -mcp localhost:8765                    # メニューから始める
+./nes-go -mcp localhost:8765 <ROMファイルのパス>  # すぐに ROM を動かす
+```
+
+Claude Code からは次のコマンドで登録します（URL の末尾は何でもかまいません）。
+
+```
+claude mcp add --transport http nes-go http://localhost:8765/mcp
+```
+
+| ツール | 人間の操作で言うと |
+|---|---|
+| `screenshot` | ウィンドウを見る（ゲーム画面の PNG と、ROM・一時停止中か・メニューの項目・メッセージ・入力スクリプトの進み具合） |
+| `press_buttons` | ボタンを押して離す（押す長さはミリ秒で指定。離したあとの画面を返す） |
+| `hold_buttons` | ボタンを押しっぱなしにする・離す |
+| `pause` / `resume` | メニューを開いて一時停止する・ゲームに戻る |
+| `open_rom` / `list_roms` | ROM を開く・「最近使った ROM」と「ROM のフォルダ」を見る |
+| `power_cycle` | 電源を入れ直す |
+| `play_script` / `stop_script` | 入力スクリプトを再生する・止める |
+| `save_state` / `list_states` / `load_state` | 状態を保存する・保存した状態を見る・読み込む（入力スクリプトの再生も選べる） |
+
+ゲームは AI が考えているあいだも止まらずに進みます（止めたいときは AI が `pause` を使います）。キーボードと AI のボタンはどちらも効き、AI が操作しているあいだはウィンドウの右下に「AI 操作中」と AI が押しているボタンが出ます。ブラウザ版では使えません。
+
 Linux 版は GL / X11 のライブラリ（`libgl1`・`libx11-6` など。デスクトップ環境なら通常入っている）が必要です。音を鳴らすには PulseAudio（または ALSA）が動いている必要があります。オーディオデバイスが無い環境では起動時にエラーで止まります（ソースからビルドする場合は `cmd/nes-go/main.go` の `ENABLE_AUDIO` を `false` にすると音なしで動きます）。
 
 ブランチ（master・作業ブランチ）へ push するたびにスナップショットもビルドされ、Actions の実行結果ページの Artifacts（`nes-go`）から取得できます。
@@ -72,8 +100,8 @@ git push origin v0.1.0
 ## よく使いそうなコマンド
 
 ```
-# 実行（ROM を省くとメニューから選ぶ）
-go run ./cmd/nes-go [ROMファイルのパス]
+# 実行（ROM を省くとメニューから選ぶ。-mcp localhost:8765 で AI が MCP で操作できるようにする）
+go run ./cmd/nes-go [-mcp localhost:8765] [ROMファイルのパス]
 
 # 画面を出さずに動かし、入力スクリプトどおりに押して PNG を保存する（docs/development/contributing.md の「実 ROM での動作確認」）
 go run ./cmd/nes-headless -input <入力スクリプト> -shot-every 60 -out /tmp/shots <ROMファイルのパス>

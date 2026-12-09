@@ -6,6 +6,7 @@
 
 ```
 cmd/nes-go/           本体。ebiten のウィンドウで、メニューから選んだ ROM（引数があればその ROM）を動かす。
+                      -mcp を付けると pkg/mcpserver を localhost で立て、AI が人間と同じ操作をできるようにする（mcp_other.go。ブラウザ版は mcp_js.go で断る）。
                       GOOS=js でビルドするとブラウザ版になる（platform_js.go・platform_other.go で設定の置き場所と ROM の開き方を分ける）
 cmd/cpu-test/         nestest.nes を $C000 から実行する確認用
 cmd/nes-headless/     画面を出さずに ROM を動かす確認用。入力スクリプトでパッドを押し、指定フレームの画面を PNG で、音を WAV で、画面と音を MP4 で、状態を JSON で保存する。保存した状態から始めることもできる
@@ -35,6 +36,9 @@ pkg/frontend/         描画・入力・音。ebiten を使う（cmd だけが�
 pkg/launcher/         ROM を選ぶメニューの中身と、選んだ ROM を動かす NES の開始・一時停止・停止。最近使った ROM などの設定の保存。
                       ブラウザ版（BrowserOptions）では ROM を中身で受け取り、設定と最近使った ROM の中身を Storage に置く。
                       ゲーム中の入力スクリプトの再生（pkg/headless の PlaybackPad）と、状態の保存・読み込みの指示（state.go。ブラウザ版の保存は BrowserOptions.SaveFile）。ebiten を使わない（cmd/nes-go が使う。画面なしでテストできる）
+                      AI など外から人間と同じ操作を頼む窓口 Remote（remote.go。ボタン・画面の写し・メニューの各項目。ゲームループの Update の中で順に行う）
+pkg/mcpserver/        AI（Claude など）が MCP（公式 Go SDK）で、人間がウィンドウでできる操作（画面を見る・ボタン・メニューの各項目）だけを行うサーバー。
+                      launcher.Remote を Controller として受け取る。RAM を読む・フレーム単位の操作は出さない（デバッグは cmd/nes-headless）。ebiten も pkg/domain も使わない
 pkg/headless/         画面を出さない Renderer と、入力スクリプトどおりに押す Pad、音を WAV に溜める AudioSink、画面と音を ffmpeg で MP4 にする VideoWriter。ebiten を使わない
                       （cmd/nes-headless とテストが使う）。手の操作と入力スクリプトの再生を切り替える PlaybackPad（pkg/launcher が使う）
 pkg/log/              ログ出力（レベル付き、printf 形式）
@@ -56,6 +60,7 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
    │            └──→ pkg/launcher
    ├────→ pkg/launcher ──────────────────────────────────────────────→ pkg/domain, pkg/log
    │            └──→ pkg/headless
+   ├────→ pkg/mcpserver ──→ pkg/launcher, MCP の Go SDK（github.com/modelcontextprotocol/go-sdk）
    └────→ pkg/headless ──────────────────────────────────────────────→ pkg/domain
 ```
 
@@ -71,6 +76,8 @@ cmd/* ──→ pkg/impl ──→ pkg/impl/instruction ──→ pkg/impl/compo
 - `pkg/frontend` から `pkg/impl` 配下への import
 - `pkg/headless` から `pkg/impl` 配下・`pkg/frontend`（ebiten）への import
 - `pkg/launcher` から `pkg/impl` 配下・`pkg/frontend`（ebiten）への import。NES の部品は `cmd/nes-go` が `launcher.MachineFactory` で組み立てて渡す
+- `pkg/mcpserver` から `pkg/impl` 配下・`pkg/frontend`（ebiten）・`pkg/domain` への import。AI に出すのは人間と同じ操作だけなので、エミュレータの中身を見ない
+- `pkg/mcpserver` と `cmd` 以外からの MCP の SDK の import
 
 この依存ルールは golangci-lint の depguard で検査している（`.golangci.yml` の `depguard.rules`、`make lint`）。新しいパッケージを足すときは、ここと `.golangci.yml` の両方に置き場所と依存してよい先を書き足す。
 

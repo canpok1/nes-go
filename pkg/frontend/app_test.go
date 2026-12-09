@@ -174,3 +174,23 @@ func TestPlaybackLabel(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteLabel(t *testing.T) {
+	tests := []struct {
+		name    string
+		active  bool
+		buttons launcher.Buttons
+		want    string
+	}{
+		{name: "when remote is not active, show nothing", active: false, want: ""},
+		{name: "when remote is active without buttons, show AI label", active: true, want: "AI 操作中"},
+		{name: "when remote holds B and RIGHT, show arrow and B", active: true, buttons: launcher.ButtonB | launcher.ButtonRight, want: "AI 操作中 → B"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := remoteLabel(tt.active, tt.buttons); got != tt.want {
+				t.Errorf("wrong label\ngot : %#v\nwant: %#v", got, tt.want)
+			}
+		})
+	}
+}

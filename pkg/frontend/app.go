@@ -318,6 +318,8 @@ func (a *App) drawApp(screen *ebiten.Image) {
 
 	l := a.launcher
 	if !l.MenuVisible() {
+		// メニューを開いているときは、見出しの行の右に出す（drawMenu）
+		defer a.drawRemote(screen, l.Remote(), appHeight-lineHeight)
 		if a.renderer.enableDebugPrint {
 			ebitenutil.DebugPrint(screen, fmt.Sprintf("FPS: %.2f", fps))
 		}
@@ -331,6 +333,35 @@ func (a *App) drawApp(screen *ebiten.Image) {
 		return
 	}
 	a.drawMenu(screen, l)
+}
+
+// drawRemote ... AI（MCP）が操作しているあいだ、右端の y の行に「AI 操作中」と押しているボタンを出す（見ている人が分かるように）。
+// 描いた幅を返す（描かなければ 0）
+func (a *App) drawRemote(screen *ebiten.Image, r *launcher.Remote, y float64) float64 {
+	label := remoteLabel(r.Active(), r.Buttons())
+	if label == "" {
+		return 0
+	}
+	w := textWidth(label, a.face)
+	vector.FillRect(screen, float32(appWidth-w-8), float32(y), float32(w+8), lineHeight, menuBackground, false)
+	a.drawText(screen, label, appWidth-w-4, y, color.White)
+	return w + 8
+}
+
+// remoteLabel ... AI が操作しているあいだに右下へ出す文字。操作していなければ空
+func remoteLabel(active bool, b launcher.Buttons) string {
+	if !active {
+		return ""
+	}
+	symbols := map[string]string{"UP": "↑", "DOWN": "↓", "LEFT": "←", "RIGHT": "→"}
+	label := "AI 操作中"
+	for _, n := range b.Names() {
+		if s, ok := symbols[n]; ok {
+			n = s
+		}
+		label += " " + n
+	}
+	return label
 }
 
 // playbackLabel ... 入力スクリプトを再生しているあいだ、画面の右上に出す文字
@@ -359,7 +390,9 @@ func (a *App) drawMenu(screen *ebiten.Image, l *launcher.Launcher) {
 	vector.FillRect(screen, 0, 0, appWidth, appHeight, menuBackground, false)
 
 	v := l.View(menuRows)
-	a.drawText(screen, truncateLeft(printable(v.Title), menuTextWidth, a.face), menuMargin, menuMargin, color.White)
+	// AI が操作しているあいだは、見出しの行の右に「AI 操作中」を出し、見出しはその手前で切る
+	remoteWidth := a.drawRemote(screen, l.Remote(), menuMargin)
+	a.drawText(screen, truncateLeft(printable(v.Title), menuTextWidth-remoteWidth, a.face), menuMargin, menuMargin, color.White)
 	a.drawText(screen, truncateRight(printable(v.Hint), menuTextWidth, a.face), menuMargin, menuMargin+lineHeight, color.White)
 
 	for i, label := range v.Items {

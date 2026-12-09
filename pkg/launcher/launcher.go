@@ -9,6 +9,7 @@ import (
 	"nes-go/pkg/log"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -94,19 +95,21 @@ type Launcher struct {
 	config       *Config
 	configBroken bool // 設定ファイルを読めなかった。直せるよう、上書きしない
 
-	session *session
-	visible bool
-	pages   []*page
-	message string
-	quit    bool
-	rows    int // 直近の View で見えていた行数（ページ送りの幅）
+	session    *session
+	sessionRef atomic.Pointer[session] // session の写し。Remote がゲームループの外から一時停止しているかを見るため
+	remote     *Remote
+	visible    bool
+	pages      []*page
+	message    string
+	quit       bool
+	rows       int // 直近の View で見えていた行数（ページ送りの幅）
 
 	pendingState *stateFile // ブラウザで、入力スクリプトのファイルを選んだら先に読み込む状態（stateChoicePage で選ぶ）
 }
 
 // New ... 設定を読み、最初のメニューを開いた状態の Launcher を作る
 func New(opts Options) *Launcher {
-	l := &Launcher{opts: opts, pad: headless.NewPlaybackPad(opts.Pad), config: &Config{}, visible: true, rows: 1}
+	l := &Launcher{opts: opts, config: &Config{}, visible: true, rows: 1}
 	if opts.Browser != nil {
 		c, err := loadBrowserConfig(opts.Browser.Storage)
 		if err != nil {
@@ -122,6 +125,8 @@ func New(opts Options) *Launcher {
 		}
 		l.config = c
 	}
+	l.remote = newRemote(l)
+	l.pad = headless.NewPlaybackPad(&remotePad{manual: opts.Pad, remote: l.remote})
 	l.resetMenu()
 	return l
 }
@@ -222,7 +227,7 @@ func (l *Launcher) open(romPath string, script *headless.Script) error {
 
 	// 開けなかったときに動いている ROM へ戻れるよう、先に新しい ROM を読んでから前の ROM を止める
 	s := newSession(romPath)
-	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
+	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s, remote: l.remote})
 	if err := m.Setup(romPath); err != nil {
 		l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(romPath), err)
 		if _, statErr := os.Stat(romPath); os.IsNotExist(statErr) {
@@ -240,7 +245,7 @@ func (l *Launcher) open(romPath string, script *headless.Script) error {
 func (l *Launcher) openData(name string, data []byte, script *headless.Script, addRecent bool) error {
 	s := newSession(name)
 	s.romData = data
-	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s})
+	m := l.opts.NewMachine(l.pad, &gatedRenderer{inner: l.opts.Renderer, s: s, remote: l.remote})
 	if err := m.SetupROM(data); err != nil {
 		l.message = fmt.Sprintf("%v を開けませんでした: %v", filepath.Base(name), err)
 		l.showMenu()
@@ -259,6 +264,7 @@ func (l *Launcher) run(s *session, m Machine, script *headless.Script, addRecent
 	log.Info("rom: %v", romPath)
 	s.start(m)
 	l.session = s
+	l.sessionRef.Store(s)
 
 	if addRecent {
 		l.config.AddRecent(romPath)
@@ -275,6 +281,7 @@ func (l *Launcher) Close() {
 
 // Update ... ゲームループで毎フレーム呼ぶ。ROM がエラーで止まっていたら、メニューを開いてエラーを出す
 func (l *Launcher) Update() {
+	l.remote.runRemote()
 	if l.session == nil {
 		return
 	}
@@ -284,6 +291,7 @@ func (l *Launcher) Update() {
 	}
 	name := filepath.Base(l.session.romPath)
 	l.session = nil
+	l.sessionRef.Store(nil)
 	if err != nil {
 		l.message = fmt.Sprintf("%v が止まりました: %v", name, err)
 	}
@@ -528,6 +536,7 @@ func (l *Launcher) stopSession() {
 	if l.session != nil {
 		l.session.stop()
 		l.session = nil
+		l.sessionRef.Store(nil)
 	}
 }
 

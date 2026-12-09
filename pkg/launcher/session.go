@@ -53,8 +53,9 @@ type pausedTask struct {
 
 // gatedRenderer ... フレームを渡したあと、session が一時停止しているあいだ待つ Renderer
 type gatedRenderer struct {
-	inner domain.Renderer
-	s     *session
+	inner  domain.Renderer
+	s      *session
+	remote *Remote // 描いたフレームを知らせる先（外から画面を見る・フレームを数えるため）
 }
 
 // Run ... ゲームループはフロントエンドが持つので何もしない
@@ -67,6 +68,7 @@ func (r *gatedRenderer) Render(screen *domain.Screen) error {
 	if err := r.inner.Render(screen); err != nil {
 		return fmt.Errorf("failed to render: %w", err)
 	}
+	r.remote.frame(screen)
 	return r.s.waitWhilePaused()
 }
 
