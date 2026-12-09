@@ -68,7 +68,10 @@ func (r *gatedRenderer) Render(screen *domain.Screen) error {
 	if err := r.inner.Render(screen); err != nil {
 		return fmt.Errorf("failed to render: %w", err)
 	}
-	r.remote.frame(screen)
+	if !r.s.stopped.Load() {
+		// 止めている途中の ROM のフレームは数えない（開き直した直後に前の ROM の画面を返さないため）
+		r.remote.frame(screen)
+	}
 	return r.s.waitWhilePaused()
 }
 

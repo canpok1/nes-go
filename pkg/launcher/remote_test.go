@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"nes-go/pkg/domain"
 	"nes-go/pkg/launcher"
 )
 
@@ -211,13 +213,17 @@ func TestRemoteHold(t *testing.T) {
 	m := f.last()
 	waitFrames(t, m, 3)
 
-	r.Hold(launcher.ButtonA)
+	if err := r.Hold(ctx, launcher.ButtonA); err != nil {
+		t.Fatal(err)
+	}
 	if !r.Active() {
 		t.Errorf("remote is not active while holding buttons")
 	}
 	start := len(m.pressedAHistory())
 	waitFrames(t, m, m.frames.Load()+5)
-	r.Hold(0)
+	if err := r.Hold(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
 	history := m.pressedAHistory()[start:]
 	if countTrue(history) < 3 {
 		t.Errorf("A is not pressed while holding\ngot: %v", history)
@@ -428,17 +434,125 @@ func TestRemoteWithoutGameLoop(t *testing.T) {
 }
 
 func TestRemoteActive(t *testing.T) {
-	f := &fakeFactory{}
-	l := newStateLauncher(t, t.TempDir(), f)
-	startPump(t, l)
-	r := l.Remote()
-	if r.Active() {
-		t.Errorf("remote should not be active before any call")
+	tests := []struct {
+		name    string
+		call    bool
+		elapsed time.Duration
+		want    bool
+	}{
+		{name: "when no call, not active", want: false},
+		{name: "when called just now, active", call: true, want: true},
+		{name: "when called a little before the limit, active", call: true, elapsed: launcher.RemoteActiveDuration - time.Second, want: true},
+		{name: "when the limit has passed, not active", call: true, elapsed: launcher.RemoteActiveDuration, want: false},
 	}
-	if _, err := r.Status(context.Background()); err != nil {
-		t.Fatal(err)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			f := &fakeFactory{}
+			l := newStateLauncher(t, t.TempDir(), f)
+			startPump(t, l)
+			r := l.Remote()
+			now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+			launcher.SetRemoteNow(r, func() time.Time { return now })
+			if test.call {
+				if _, err := r.Status(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			now = now.Add(test.elapsed)
+			if got := r.Active(); got != test.want {
+				t.Errorf("wrong active\nwant: %v\ngot : %v", test.want, got)
+			}
+		})
 	}
-	if !r.Active() {
-		t.Errorf("remote should be active after a call")
+}
+
+// switchPad は、A を押しているかを外から切り替えられる手のパッド
+type switchPad struct{ a atomic.Bool }
+
+func (p *switchPad) Load() error { return nil }
+func (p *switchPad) IsPressed(b domain.ButtonType) bool {
+	return b == domain.ButtonTypeA && p.a.Load()
+}
+
+func TestRemotePadMergesManualPad(t *testing.T) {
+	tests := []struct {
+		name   string
+		manual bool
+		remote launcher.Buttons
+		want   bool
+	}{
+		{name: "when neither presses A, A is not pressed", want: false},
+		{name: "when only manual pad presses A, A is pressed", manual: true, want: true},
+		{name: "when only remote holds A, A is pressed", remote: launcher.ButtonA, want: true},
+		{name: "when both press A, A is pressed", manual: true, remote: launcher.ButtonA, want: true},
+		{name: "when remote holds other button, A follows manual pad", remote: launcher.ButtonB, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "a.nes"), "rom")
+			f := &fakeFactory{}
+			pad := &switchPad{}
+			pad.a.Store(test.manual)
+			l := launcher.New(launcher.Options{
+				NewMachine: f.newMachine,
+				Renderer:   nopRenderer{},
+				Pad:        pad,
+				HomeDir:    dir,
+				Now:        fixedNow,
+			})
+			t.Cleanup(l.Close)
+			startPump(t, l)
+			r := l.Remote()
+			ctx := context.Background()
+			if err := r.OpenROM(ctx, filepath.Join(dir, "a.nes")); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Hold(ctx, test.remote); err != nil {
+				t.Fatal(err)
+			}
+			m := f.last()
+			start := m.frames.Load()
+			waitFrames(t, m, start+5)
+			history := m.pressedAHistory()
+			if got := history[len(history)-1]; got != test.want {
+				t.Errorf("wrong A\nwant: %v\ngot : %v", test.want, got)
+			}
+		})
+	}
+}
+
+func TestRemoteRefusesButtonsWhileScriptPlays(t *testing.T) {
+	tests := []struct {
+		name    string
+		call    func(ctx context.Context, r *launcher.Remote) error
+		wantErr bool
+	}{
+		{name: "when press, refuse", call: func(ctx context.Context, r *launcher.Remote) error { return r.Press(ctx, launcher.ButtonA, 3) }, wantErr: true},
+		{name: "when hold, refuse", call: func(ctx context.Context, r *launcher.Remote) error { return r.Hold(ctx, launcher.ButtonA) }, wantErr: true},
+		{name: "when release all, allow", call: func(ctx context.Context, r *launcher.Remote) error { return r.Hold(ctx, 0) }, wantErr: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fakeFactory{}
+			r := newRemote(t, dir, f)
+			ctx := context.Background()
+			if err := r.OpenROM(ctx, filepath.Join(dir, "a.nes")); err != nil {
+				t.Fatal(err)
+			}
+			script := filepath.Join(dir, "s.txt")
+			writeFile(t, script, "6000 A\n")
+			if err := r.PlayScript(ctx, script, false); err != nil {
+				t.Fatal(err)
+			}
+			err := test.call(ctx, r)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("wrong error\nwant error: %v\ngot       : %v", test.wantErr, err)
+			}
+			if test.wantErr && !strings.Contains(err.Error(), "script") {
+				t.Errorf("error does not tell the script is playing\ngot: %v", err)
+			}
+		})
 	}
 }

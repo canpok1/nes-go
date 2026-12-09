@@ -62,7 +62,7 @@ nes-go.exe <ROMファイルのパス>
 
 ```
 ./nes-go -mcp localhost:8765                    # メニューから始める
-./nes-go -mcp localhost:8765 <ROMファイルのパス>  # すぐに ROM を動かす
+./nes-go -mcp localhost:8765 <ROMファイルのパス>  # すぐに ROM を動かす（-mcp は ROM のパスより前に書く）
 ```
 
 Claude Code からは次のコマンドで登録します（URL の末尾は何でもかまいません）。

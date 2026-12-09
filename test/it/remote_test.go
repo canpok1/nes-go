@@ -87,16 +87,22 @@ func TestRemotePressReachesROM(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
-			time.Sleep(300 * time.Millisecond)
+			// 何も押さないで 18 フレーム（約 0.3 秒）進めて待つ
+			if err := r.Press(ctx, 0, 18); err != nil {
+				t.Fatal(err)
+			}
 
 			if err := r.Press(ctx, tt.buttons, 5); err != nil {
 				t.Fatalf("failed to press\nerr: %v", err)
 			}
 			// 離したあと、ROM が次の NMI で読むまで待ってから止めて RAM を見る
-			time.Sleep(200 * time.Millisecond)
+			if err := r.Press(ctx, 0, 6); err != nil {
+				t.Fatal(err)
+			}
 			if err := r.Pause(ctx); err != nil {
 				t.Fatal(err)
 			}
+			// 一時停止は次のフレームの区切りで効くので、NES が止まるまで少し待ってから RAM を読む
 			time.Sleep(200 * time.Millisecond)
 			mu.Lock()
 			got, err := bus.ReadByRecorder(INPUT_HISTORY_ADDR)

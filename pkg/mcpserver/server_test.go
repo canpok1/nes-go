@@ -35,7 +35,10 @@ func (c *fakeController) Status(context.Context) (launcher.Status, error) {
 	return c.status, nil
 }
 func (c *fakeController) Screenshot() *image.RGBA { return c.screen }
-func (c *fakeController) Hold(b launcher.Buttons) { c.held = b; c.calls = append(c.calls, "hold") }
+func (c *fakeController) Hold(_ context.Context, b launcher.Buttons) error {
+	c.held = b
+	return c.record("hold")
+}
 func (c *fakeController) Press(_ context.Context, b launcher.Buttons, frames int) error {
 	c.pressed, c.frames = b, frames
 	return c.record("press")
@@ -147,6 +150,7 @@ func TestServerCallTool(t *testing.T) {
 		{name: "when press fails, return error", tool: "press_buttons", args: map[string]any{"buttons": []string{"A"}, "duration_ms": 100}, err: errors.New("game is paused"), wantError: true, wantText: "game is paused", wantCalls: []string{"press"}, wantPressed: launcher.ButtonA, wantFrames: 6},
 		{name: "when hold_buttons, hold them", tool: "hold_buttons", args: map[string]any{"buttons": []string{"B"}}, wantText: "holding: B", wantCalls: []string{"hold"}, wantHeld: launcher.ButtonB},
 		{name: "when hold_buttons with empty list, release all", tool: "hold_buttons", args: map[string]any{"buttons": []string{}}, wantText: "released", wantCalls: []string{"hold"}},
+		{name: "when hold fails, return error", tool: "hold_buttons", args: map[string]any{"buttons": []string{"A"}}, err: errors.New("script is playing"), wantError: true, wantText: "script is playing", wantCalls: []string{"hold"}, wantHeld: launcher.ButtonA},
 		{name: "when pause, pause the game", tool: "pause", wantText: "paused", wantCalls: []string{"pause"}},
 		{name: "when resume fails, return error", tool: "resume", err: errors.New("rom is not running"), wantError: true, wantText: "rom is not running", wantCalls: []string{"resume"}},
 		{name: "when open_rom, open the path", tool: "open_rom", args: map[string]any{"path": "/r/a.nes"}, wantCalls: []string{"open /r/a.nes"}},

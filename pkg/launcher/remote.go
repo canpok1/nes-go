@@ -18,13 +18,21 @@ import (
 type Buttons uint8
 
 const (
+	// ButtonA ...
 	ButtonA Buttons = 1 << iota
+	// ButtonB ...
 	ButtonB
+	// ButtonSelect ...
 	ButtonSelect
+	// ButtonStart ...
 	ButtonStart
+	// ButtonUp ...
 	ButtonUp
+	// ButtonDown ...
 	ButtonDown
+	// ButtonLeft ...
 	ButtonLeft
+	// ButtonRight ...
 	ButtonRight
 )
 
@@ -56,7 +64,7 @@ func ParseButton(name string) (Buttons, error) {
 			return n.b, nil
 		}
 	}
-	return 0, fmt.Errorf("unknown button; name: %v", name)
+	return 0, fmt.Errorf("failed to parse button, unknown button; name: %v", name)
 }
 
 // Names ... 押しているボタンの名前を表示の順に並べる
@@ -77,7 +85,10 @@ const RemoteActiveDuration = 30 * time.Second
 const remoteTimeout = 10 * time.Second
 
 // ErrRemoteTimeout ... ゲームループが remoteTimeout のあいだに頼んだことを行わなかった
-var ErrRemoteTimeout = errors.New("game loop did not respond")
+var ErrRemoteTimeout = errors.New("game loop did not respond, the operation may still run later")
+
+// errNotRunning ... ROM を動かしていないので、頼まれたことをできない
+var errNotRunning = errors.New("rom is not running")
 
 // Remote ... ゲームループの外（MCP サーバーなど）から、人間がウィンドウを見てコントローラーやメニューでするのと同じ操作を頼む窓口。
 // メソッドはどの goroutine から呼んでもよい。メニューにかかわる操作は Launcher.Update（ゲームループ）の中で順に行う
@@ -120,12 +131,21 @@ func (r *Remote) runRemote() {
 func (r *Remote) do(ctx context.Context, fn func(l *Launcher) error) error {
 	r.touch()
 	done := make(chan error, 1)
+	// 待つのをやめたあとで、取り残された頼みごとを行わないための印（AI がやり直したときに二重に行わないため）
+	var abandoned atomic.Bool
+	req := func() {
+		if abandoned.Load() {
+			done <- ErrRemoteTimeout
+			return
+		}
+		done <- fn(r.l)
+	}
 	timer := time.NewTimer(remoteTimeout)
 	defer timer.Stop()
 	select {
-	case r.reqs <- func() { done <- fn(r.l) }:
+	case r.reqs <- req:
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("failed to request to game loop: %w", ctx.Err())
 	case <-timer.C:
 		return ErrRemoteTimeout
 	}
@@ -133,8 +153,10 @@ func (r *Remote) do(ctx context.Context, fn func(l *Launcher) error) error {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		return ctx.Err()
+		abandoned.Store(true)
+		return fmt.Errorf("failed to wait for game loop: %w", ctx.Err())
 	case <-timer.C:
+		abandoned.Store(true)
 		return ErrRemoteTimeout
 	}
 }
@@ -157,13 +179,35 @@ func (r *Remote) Buttons() Buttons {
 	return Buttons(r.buttons.Load())
 }
 
-// Hold ... b を押したままにする（0 なら全部離す）。キーボードで押しているボタンとは別に数え、どちらかが押していれば押していることになる
-func (r *Remote) Hold(b Buttons) {
-	r.touch()
+// Hold ... b を押したままにする（0 なら全部離す）。キーボードで押しているボタンとは別に数え、どちらかが押していれば押していることになる。
+// ROM を動かしていないときと、入力スクリプトを再生しているとき（ボタンがゲームに届かない）は、押さずにエラーを返す。離すのはいつでもできる
+func (r *Remote) Hold(ctx context.Context, b Buttons) error {
+	if b == 0 {
+		r.release()
+		r.touch()
+		return nil
+	}
+	return r.do(ctx, func(l *Launcher) error {
+		if l.session == nil {
+			return fmt.Errorf("failed to hold buttons: %w", errNotRunning)
+		}
+		if playing, _, _ := l.Playback(); playing {
+			return errors.New("failed to hold buttons, input script is playing (stop the script first)")
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.releaseAt = 0
+		r.buttons.Store(uint32(b))
+		return nil
+	})
+}
+
+// release ... 外から押しているボタンを全部離す
+func (r *Remote) release() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.releaseAt = 0
-	r.buttons.Store(uint32(b))
+	r.buttons.Store(0)
 }
 
 // Press ... b を frames フレームのあいだ押してから離す。ゲームが動いていない・一時停止しているときは押さずにエラーを返す
@@ -175,7 +219,7 @@ func (r *Remote) Press(ctx context.Context, b Buttons, frames int) error {
 	var releaseAt uint64
 	if err := r.do(ctx, func(l *Launcher) error {
 		if err := l.checkPlaying(); err != nil {
-			return err
+			return fmt.Errorf("failed to press buttons: %w", err)
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -211,7 +255,7 @@ func (r *Remote) waitFrames(ctx context.Context, n uint64) error {
 			return nil
 		}
 		if r.l.pausedFromRemote() {
-			return errors.New("game is paused while pressing buttons")
+			return errors.New("failed to keep pressing buttons, game is paused")
 		}
 		select {
 		case <-ctx.Done():
@@ -302,19 +346,31 @@ func (l *Launcher) pausedFromRemote() bool {
 	return s.paused || s.stopped.Load()
 }
 
-// checkPlaying ... ゲームを動かしていて、一時停止していなければ nil
+// errPaused ... ゲームを一時停止している（メニューを開いている）ので、ボタンがゲームに届かない
+var errPaused = errors.New("game is paused (menu is open), resume first")
+
+// errScriptPlaying ... 入力スクリプトを再生しているので、ボタンがゲームに届かない
+var errScriptPlaying = errors.New("input script is playing, stop the script first")
+
+// checkPlaying ... ゲームを動かしていて、一時停止しておらず、入力スクリプトも再生していなければ nil（押したボタンがゲームに届く）
 func (l *Launcher) checkPlaying() error {
 	if l.session == nil {
-		return errors.New("rom is not running")
+		return errNotRunning
 	}
 	if l.visible {
-		return errors.New("game is paused (menu is open), resume first")
+		return errPaused
+	}
+	if playing, _, _ := l.Playback(); playing {
+		return errScriptPlaying
 	}
 	return nil
 }
 
-// errorWithMessage ... メニューにメッセージが出ていれば、それをエラーに付ける（人間が画面で見るのと同じ理由を返すため）
-func (l *Launcher) errorWithMessage(err error) error {
+// withMessage ... メッセージを消してから fn を行い、fn がメッセージを出していればそれをエラーに付ける
+// （人間が画面で見るのと同じ理由を返すため。前の操作のメッセージは付けない）
+func (l *Launcher) withMessage(fn func() error) error {
+	l.message = ""
+	err := fn()
 	if err == nil || l.message == "" {
 		return err
 	}
@@ -325,7 +381,7 @@ func (l *Launcher) errorWithMessage(err error) error {
 func (r *Remote) Pause(ctx context.Context) error {
 	return r.do(ctx, func(l *Launcher) error {
 		if l.session == nil {
-			return errors.New("rom is not running")
+			return fmt.Errorf("failed to pause: %w", errNotRunning)
 		}
 		if !l.visible {
 			l.showMenu()
@@ -338,7 +394,7 @@ func (r *Remote) Pause(ctx context.Context) error {
 func (r *Remote) Resume(ctx context.Context) error {
 	return r.do(ctx, func(l *Launcher) error {
 		if l.session == nil {
-			return errors.New("rom is not running")
+			return fmt.Errorf("failed to resume: %w", errNotRunning)
 		}
 		l.message = ""
 		l.hideMenu()
@@ -349,7 +405,7 @@ func (r *Remote) Resume(ctx context.Context) error {
 // OpenROM ... path の ROM を最初から動かす（ROM を落としたり、メニューで選んだりしたのと同じ）
 func (r *Remote) OpenROM(ctx context.Context, path string) error {
 	return r.do(ctx, func(l *Launcher) error {
-		return l.errorWithMessage(l.Open(path))
+		return l.withMessage(func() error { return l.Open(path) })
 	})
 }
 
@@ -357,9 +413,9 @@ func (r *Remote) OpenROM(ctx context.Context, path string) error {
 func (r *Remote) PowerCycle(ctx context.Context) error {
 	return r.do(ctx, func(l *Launcher) error {
 		if l.session == nil {
-			return errors.New("rom is not running")
+			return fmt.Errorf("failed to power cycle: %w", errNotRunning)
 		}
-		return l.errorWithMessage(l.reopen(nil))
+		return l.withMessage(func() error { return l.reopen(nil) })
 	})
 }
 
@@ -383,7 +439,7 @@ func (r *Remote) ListROMs(ctx context.Context) (ROMList, error) {
 	if list.Folder != "" {
 		files, err := ListFiles(list.Folder, ROMExt)
 		if err != nil {
-			return list, err
+			return list, fmt.Errorf("failed to list roms: %w", err)
 		}
 		for _, f := range files {
 			list.FolderROM = append(list.FolderROM, f.Path)
@@ -396,10 +452,10 @@ func (r *Remote) ListROMs(ctx context.Context) (ROMList, error) {
 func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) error {
 	script, err := LoadScript(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to play script: %w", err)
 	}
 	return r.do(ctx, func(l *Launcher) error {
-		return l.errorWithMessage(l.PlayScript(script, fromPowerOn))
+		return l.withMessage(func() error { return l.PlayScript(script, fromPowerOn) })
 	})
 }
 
@@ -407,7 +463,7 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 func (r *Remote) StopScript(ctx context.Context) error {
 	return r.do(ctx, func(l *Launcher) error {
 		if l.session == nil {
-			return errors.New("rom is not running")
+			return fmt.Errorf("failed to stop script: %w", errNotRunning)
 		}
 		l.StopScript()
 		return nil
@@ -415,24 +471,30 @@ func (r *Remote) StopScript(ctx context.Context) error {
 }
 
 // SaveState ... 状態を保存し、書いたファイルのパスを返す（メニューの「状態を保存する」と同じ）。
-// メニューを閉じていたときは、開いて保存してから閉じる
+// メニューを閉じていたときは、メニューを出さずにフレームの区切りで止めて保存し、続ける（人間のメニューの状態を変えない）
 func (r *Remote) SaveState(ctx context.Context) (string, error) {
 	var path string
 	err := r.do(ctx, func(l *Launcher) error {
 		if l.session == nil {
-			return errors.New("rom is not running")
+			return fmt.Errorf("failed to save state: %w", errNotRunning)
 		}
 		if l.opts.Browser != nil {
-			return errors.New("save state by path is not available in browser")
+			return errors.New("failed to save state, saving by path is not available in browser")
 		}
-		wasVisible := l.visible
-		if !wasVisible {
-			l.showMenu()
-			defer l.hideMenu()
+		if !l.visible {
+			l.session.setPaused(true)
+			defer l.session.setPaused(false)
 		}
-		var err error
-		path, err = l.saveState()
-		return l.errorWithMessage(err)
+		err := l.withMessage(func() error {
+			var err error
+			path, err = l.saveState()
+			return err
+		})
+		if !l.visible {
+			// メニューを閉じているので、結果のメッセージは見えない。あとでメニューを開いたときに出さない
+			l.message = ""
+		}
+		return err
 	})
 	return path, err
 }
@@ -442,7 +504,7 @@ func (r *Remote) ListStates(ctx context.Context) ([]string, error) {
 	var dir string
 	if err := r.do(ctx, func(l *Launcher) error {
 		if l.session == nil {
-			return errors.New("rom is not running")
+			return fmt.Errorf("failed to list states: %w", errNotRunning)
 		}
 		dir = filepath.Dir(l.ROMPath())
 		return nil
@@ -451,7 +513,7 @@ func (r *Remote) ListStates(ctx context.Context) ([]string, error) {
 	}
 	files, err := ListFiles(dir, StateExt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to list states: %w", err)
 	}
 	paths := []string{}
 	for _, f := range files {
@@ -470,25 +532,25 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 	if scriptPath != "" {
 		script, err = LoadScript(scriptPath)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to load state: %w", err)
 		}
 	}
 	return r.do(ctx, func(l *Launcher) error {
 		if l.session == nil {
-			return errors.New("rom is not running")
+			return fmt.Errorf("failed to load state: %w", errNotRunning)
 		}
 		wasVisible := l.visible
 		if !wasVisible {
-			// 状態はゲームを止めたところで読み込む（人間もメニューを開いて読み込む）
-			l.showMenu()
+			// 状態はフレームの区切りで止めたところで読み込む。メニューは出さない（人間のメニューの状態を変えない）
+			l.session.setPaused(true)
 		}
-		if err := l.LoadState(filepath.Base(path), data, script); err != nil {
-			if !wasVisible {
-				l.hideMenu()
-			}
-			return l.errorWithMessage(err)
+		err := l.withMessage(func() error { return l.LoadState(filepath.Base(path), data, script) })
+		if err != nil && !wasVisible {
+			// 読み込めなければゲームはそのまま続ける。メッセージはエラーで返したので、メニューには残さない
+			l.session.setPaused(false)
+			l.message = ""
 		}
-		return nil
+		return err
 	})
 }
 

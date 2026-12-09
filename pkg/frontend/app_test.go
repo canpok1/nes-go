@@ -185,6 +185,9 @@ func TestRemoteLabel(t *testing.T) {
 		{name: "when remote is not active, show nothing", active: false, want: ""},
 		{name: "when remote is active without buttons, show AI label", active: true, want: "AI 操作中"},
 		{name: "when remote holds B and RIGHT, show arrow and B", active: true, buttons: launcher.ButtonB | launcher.ButtonRight, want: "AI 操作中 → B"},
+		{name: "when remote holds all directions, show arrows in order", active: true, buttons: launcher.ButtonRight | launcher.ButtonLeft | launcher.ButtonDown | launcher.ButtonUp, want: "AI 操作中 ↑ ↓ ← →"},
+		{name: "when remote holds START, SELECT and A, show names in order", active: true, buttons: launcher.ButtonA | launcher.ButtonStart | launcher.ButtonSelect, want: "AI 操作中 SELECT START A"},
+		{name: "when remote holds buttons but is not active, show nothing", active: false, buttons: launcher.ButtonA, want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

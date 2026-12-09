@@ -6,6 +6,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -27,7 +28,7 @@ const framesPerSecond = 60.0988
 type Controller interface {
 	Status(ctx context.Context) (launcher.Status, error)
 	Screenshot() *image.RGBA
-	Hold(b launcher.Buttons)
+	Hold(ctx context.Context, b launcher.Buttons) error
 	Press(ctx context.Context, b launcher.Buttons, frames int) error
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
@@ -190,7 +191,7 @@ func (h *handlers) press(ctx context.Context, _ *mcp.CallToolRequest, in pressIn
 		return nil, nil, err
 	}
 	if b == 0 {
-		return nil, nil, fmt.Errorf("failed to press buttons, no buttons are given")
+		return nil, nil, errors.New("failed to press buttons, no buttons are given")
 	}
 	if in.Duration < 1 || in.Duration > MaxPressMillis {
 		return nil, nil, fmt.Errorf("failed to press buttons, duration_ms must be 1 to %v; duration_ms: %v", MaxPressMillis, in.Duration)
@@ -202,12 +203,14 @@ func (h *handlers) press(ctx context.Context, _ *mcp.CallToolRequest, in pressIn
 	return res, nil, err
 }
 
-func (h *handlers) hold(_ context.Context, _ *mcp.CallToolRequest, in holdInput) (*mcp.CallToolResult, any, error) {
+func (h *handlers) hold(ctx context.Context, _ *mcp.CallToolRequest, in holdInput) (*mcp.CallToolResult, any, error) {
 	b, err := parseButtons(in.Buttons)
 	if err != nil {
 		return nil, nil, err
 	}
-	h.c.Hold(b)
+	if err := h.c.Hold(ctx, b); err != nil {
+		return nil, nil, fmt.Errorf("failed to hold buttons: %w", err)
+	}
 	if b == 0 {
 		return textResult("released all buttons"), nil, nil
 	}

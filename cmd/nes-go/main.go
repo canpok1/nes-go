@@ -94,6 +94,10 @@ func main() {
 	l := launcher.New(opts)
 
 	// ROM を指定して起動したときは、すぐに動かす。指定が無ければ（または開けなければ）メニューから選ぶ
+	if flag.NArg() > 1 {
+		// flag はROM のパスより後ろのフラグを読まないので、気づけるように知らせる
+		log.Warn("ignored arguments after the rom path, flags must come before it; args: %v", flag.Args()[1:])
+	}
 	if flag.NArg() >= 1 {
 		if err := l.Open(flag.Arg(0)); err != nil {
 			log.Warn("%v", err)
