@@ -1,5 +1,8 @@
 # nes-go
 
+> [!IMPORTANT]
+> 開発は [canpok1/game-emulator](https://github.com/canpok1/game-emulator) に移りました。このリポジトリは今後更新しません。
+
 Go で書かれた NES（ファミコン）エミュレータ。開発ルールは [docs/development/](docs/development/) を参照してください。
 
 ## ブラウザで動かす
